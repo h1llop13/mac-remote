@@ -24,6 +24,8 @@ class Element {
   querySelectorAll(tag) { return this.children.filter(child => child.tagName === tag.toUpperCase()); }
   showModal() { this.open = true; }
   close() { this.open = false; }
+  focus() { this.focused = true; }
+  select() { this.selected = true; }
 }
 async function app({ saved = '', hash = '', hostname = '192.168.1.25', response } = {}) {
   const elements = new Map();
@@ -38,7 +40,7 @@ async function app({ saved = '', hash = '', hostname = '192.168.1.25', response 
   };
   const location = { hostname, hash, pathname: '/' };
   const context = vm.createContext({
-    console, URL, URLSearchParams, AbortController, setTimeout, clearTimeout, setInterval() {},
+    console, URL, URLSearchParams, AbortController, TextEncoder, setTimeout, clearTimeout, setInterval() {},
     localStorage: browserStorage, sessionStorage: { getItem() { return null; }, removeItem() {} }, location,
     window: { history: { replaceState(_state, _title, url) { location.hash = ''; location.replacedWith = url; } } },
     document: {
@@ -56,7 +58,8 @@ async function app({ saved = '', hash = '', hostname = '192.168.1.25', response 
 }
 function connectedResponse(url) {
   if (url === '/api/actions') return [];
-  return { maxUploadBytes: 25 * 1024 * 1024, actionTimeoutMs: 120000, computer: {
+  return { maxUploadBytes: 25 * 1024 * 1024, actionTimeoutMs: 120000, keepAwake: false,
+    battery: { available: true, percent: 51, state: 'discharging', pluggedIn: true }, computer: {
     system: 'macOS test', cpuPercent: 12, memoryUsedBytes: 8 * 1024 ** 3,
     memoryTotalBytes: 16 * 1024 ** 3, diskFreeBytes: 50 * 1024 ** 3, serverUptimeSeconds: 100
   } };
@@ -117,4 +120,80 @@ test('sleep requires confirmation and only confirm sends the command', async () 
   await result.elements.get('confirm-action').events.click();
   assert.equal(result.elements.get('confirm-dialog').open, false);
   assert.equal(result.calls.at(-1).url, '/api/actions/sleep');
+});
+test('clipboard is fetched only on demand, sends exact text and clears it on logout', async () => {
+  const text = "  Текст\n$(whoami) 'quotes'";
+  const result = await app({ saved: 'token', response(url, options) {
+    if (url === '/api/clipboard') {
+      if (options.method === 'POST') assert.equal(options.body, text);
+      return { text };
+    }
+    return connectedResponse(url);
+  } });
+  await result.context.poll();
+  assert.equal(result.calls.some(call => call.url === '/api/clipboard'), false);
+  await result.elements.get('clipboard-get').events.click();
+  assert.equal(result.elements.get('clipboard-text').value, text);
+  await result.elements.get('clipboard-send').events.click();
+  assert.equal(result.calls.at(-1).options.method, 'POST');
+  assert.equal([...result.storage.values()].includes(text), false);
+  result.context.logout(); assert.equal(result.elements.get('clipboard-text').value, '');
+});
+test('clipboard counts UTF-8 bytes and local HTTP copy offers native selection', async () => {
+  const result = await app({ saved: 'token', response: connectedResponse });
+  const field = result.elements.get('clipboard-text');
+  field.value = 'я'.repeat(32769); field.events.input();
+  assert.equal(result.elements.get('clipboard-send').disabled, true);
+  field.value = 'Привет'; field.events.input();
+  assert.equal(result.elements.get('clipboard-send').disabled, false);
+  await result.elements.get('clipboard-copy').events.click();
+  assert.equal(field.selected, true);
+  assert.match(result.elements.get('message').textContent, /Текст выделен/);
+});
+test('awake switch applies server state and battery does not confuse AC power with charging', async () => {
+  const result = await app({ saved: 'token', response(url, options) {
+    if (url === '/api/awake') return { keepAwake: options.body === 'on' };
+    return connectedResponse(url);
+  } });
+  assert.equal(result.elements.get('computer-battery').textContent, '51%');
+  assert.equal(result.elements.get('computer-power').textContent, 'От сети · Разряжается');
+  const button = result.elements.get('awake-toggle');
+  await button.events.click(); assert.equal(button['aria-checked'], 'true');
+  assert.equal(result.calls.at(-1).options.body, 'on');
+  await button.events.click(); assert.equal(button['aria-checked'], 'false');
+  assert.equal(result.calls.at(-1).options.body, 'off');
+});
+test('failed awake request does not show success or change the switch', async () => {
+  const result = await app({ saved: 'token', response(url) {
+    if (url === '/api/awake') return { ok: false, status: 502, error: 'Ошибка caffeinate' };
+    return connectedResponse(url);
+  } });
+  const button = result.elements.get('awake-toggle');
+  await button.events.click(); assert.equal(button['aria-checked'], 'false');
+  assert.match(result.elements.get('message').textContent, /Ошибка caffeinate/);
+});
+test('a late status response cannot undo a confirmed awake change', async () => {
+  let delayed = false;
+  let release;
+  const result = await app({ saved: 'token', response(url, options) {
+    if (url === '/api/status' && delayed) return new Promise(resolve => { release = () => resolve(connectedResponse(url)); });
+    if (url === '/api/awake') return { keepAwake: options.body === 'on' };
+    return connectedResponse(url);
+  } });
+  delayed = true;
+  const poll = result.context.poll();
+  await result.elements.get('awake-toggle').events.click();
+  release(); await poll;
+  assert.equal(result.elements.get('awake-toggle')['aria-checked'], 'true');
+});
+test('clipboard arriving after logout is discarded', async () => {
+  let release;
+  const result = await app({ saved: 'token', response(url) {
+    if (url === '/api/clipboard') return new Promise(resolve => { release = () => resolve({ text: 'private text' }); });
+    return connectedResponse(url);
+  } });
+  const pending = result.elements.get('clipboard-get').events.click();
+  result.context.logout(); release(); await pending;
+  assert.equal(result.elements.get('clipboard-text').value, '');
+  assert.equal(result.elements.get('dashboard').hidden, true);
 });

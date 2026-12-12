@@ -111,6 +111,46 @@ class RemoteHandlerTest {
         assertEquals("image/png",screenshot.responseHeaders.getFirst("Content-Type"));
         try (var files = Files.list(temp)) { assertEquals(0,files.count()); }
     }
+    @Test void clipboardIsAuthenticatedBoundedAndPreservesText() throws Exception {
+        Config config = MacActionsTest.config(temp,false,16);
+        var commands = new ArrayList<List<String>>(); var copied = new String[1];
+        String text = "  Привет\n'quotes' $(whoami)";
+        var tools = new MacTools((command,input,limit) -> {
+            commands.add(command);
+            if (command.getFirst().endsWith("pbcopy")) copied[0] = new String(input,StandardCharsets.UTF_8);
+            return text.getBytes(StandardCharsets.UTF_8);
+        });
+        handler = new RemoteHandler(config,"test-token",new MacActions(config,(command,timeout) -> {}),
+                Set.of("127.0.0.1:8765"),new Pairing("test-token"),tools,new KeepAwake(() -> { throw new IOException("must not start"); }));
+        var unauthorized = request("GET","/api/clipboard"); unauthorized.requestHeaders.remove("Authorization");
+        assertEquals(401,send(unauthorized).status); assertTrue(commands.isEmpty());
+        assertEquals(200,send(request("POST","/api/clipboard").body(text)).status); assertEquals(text,copied[0]);
+        var clipboard = send(request("GET","/api/clipboard")); assertEquals(200,clipboard.status); assertTrue(clipboard.text().contains("Привет"));
+        int calls = commands.size();
+        assertEquals(413,send(request("POST","/api/clipboard").body("я".repeat(32769))).status);
+        assertEquals(calls,commands.size());
+        assertEquals(405,send(request("PUT","/api/clipboard")).status);
+        handler.close();
+    }
+    @Test void awakeIsAuthenticatedIdempotentAndClearedBeforeSleepAndShutdown() throws Exception {
+        Config config = MacActionsTest.config(temp,false,16);
+        var process = new KeepAwakeTest.FakeProcess(); var awake = new KeepAwake(() -> process);
+        var calls = new AtomicInteger();
+        var actions = new MacActions(config,(command,timeout) -> { assertFalse(awake.active()); calls.incrementAndGet(); });
+        var tools = new MacTools((command,input,limit) -> "Now drawing from 'Battery Power'\n 65%; discharging;".getBytes(StandardCharsets.UTF_8));
+        handler = new RemoteHandler(config,"test-token",actions,Set.of("127.0.0.1:8765"),new Pairing("test-token"),tools,awake);
+        var unauthorized = request("POST","/api/awake").body("on"); unauthorized.requestHeaders.remove("Authorization");
+        assertEquals(401,send(unauthorized).status); assertFalse(awake.active());
+        assertEquals(400,send(request("POST","/api/awake").body("toggle")).status);
+        assertEquals(405,send(request("GET","/api/awake")).status);
+        assertEquals(200,send(request("POST","/api/awake").body("on")).status); assertTrue(awake.active());
+        assertEquals(200,send(request("POST","/api/awake").body("on")).status); assertEquals(0,process.stops);
+        var status = send(request("GET","/api/status")); assertTrue(status.text().contains("\"keepAwake\":true"));
+        assertTrue(status.text().contains("\"percent\":65"));
+        assertEquals(200,send(request("POST","/api/actions/sleep")).status); assertFalse(awake.active()); assertEquals(1,calls.get());
+        process.alive = true; awake.set(true); handler.close(); assertFalse(process.alive);
+        assertEquals(502,send(request("POST","/api/awake").body("on")).status);
+    }
     static final class Exchange extends HttpExchange {
         final Headers requestHeaders = new Headers(), responseHeaders = new Headers();
         final ByteArrayOutputStream output = new ByteArrayOutputStream();

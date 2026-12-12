@@ -9,7 +9,7 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
 
-final class RemoteHandler implements HttpHandler {
+final class RemoteHandler implements HttpHandler, AutoCloseable {
     private final Semaphore actionGate = new Semaphore(1);
     private final Semaphore uploadGate = new Semaphore(2);
     private final Config config;
@@ -18,13 +18,20 @@ final class RemoteHandler implements HttpHandler {
     private final UploadStore uploads;
     private final Set<String> hosts;
     private final Pairing pairing;
+    private final MacTools tools;
+    private final KeepAwake awake;
 
     RemoteHandler(Config config, String token, MacActions actions, Set<String> hosts) throws IOException {
         this(config,token,actions,hosts,new Pairing(token));
     }
     RemoteHandler(Config config, String token, MacActions actions, Set<String> hosts, Pairing pairing) throws IOException {
+        this(config,token,actions,hosts,pairing,new MacTools(),new KeepAwake());
+    }
+    RemoteHandler(Config config, String token, MacActions actions, Set<String> hosts, Pairing pairing,
+                  MacTools tools, KeepAwake awake) throws IOException {
         this.config = config; this.token = token.getBytes(StandardCharsets.UTF_8); this.actions = actions;
         this.hosts = Set.copyOf(hosts); this.pairing = pairing;
+        this.tools = tools; this.awake = awake;
         uploads = new UploadStore(config.uploadDirectory(), config.maxUploadBytes());
     }
 
@@ -99,7 +106,29 @@ final class RemoteHandler implements HttpHandler {
             if (!method(x,"GET")) return;
             json(x,200,Map.of("name","Mac Remote","time",Instant.now().toString(),"maxUploadBytes",config.maxUploadBytes(),
                     "actionTimeoutMs",config.timeoutSeconds() * 1000L * Math.max(1,config.apps().size()) + 10000,
-                    "computer",SystemStatus.read(config.uploadDirectory())));
+                    "computer",SystemStatus.read(config.uploadDirectory()),"battery",tools.battery(),"keepAwake",awake.active()));
+        } else if (path.equals("/api/clipboard")) {
+            try {
+                if (x.getRequestMethod().equals("GET")) {
+                    json(x,200,Map.of("text",tools.clipboard()));
+                } else if (x.getRequestMethod().equals("POST")) {
+                    byte[] text = x.getRequestBody().readNBytes(MacTools.TEXT_LIMIT+1);
+                    if (text.length > MacTools.TEXT_LIMIT) { json(x,413,Map.of("error","Текст превышает 64 КБ")); return; }
+                    tools.clipboard(text); json(x,200,Map.of("message","Текст в буфере Mac"));
+                } else {
+                    x.getResponseHeaders().set("Allow","GET, POST"); json(x,405,Map.of("error","Метод не поддерживается"));
+                }
+            } catch (IOException e) { json(x,502,Map.of("error",e.getMessage())); }
+        } else if (path.equals("/api/awake")) {
+            if (!method(x,"POST")) return;
+            String value = new String(x.getRequestBody().readNBytes(8),StandardCharsets.UTF_8);
+            if (!value.equals("on") && !value.equals("off")) throw new IllegalArgumentException("Нужно передать on или off");
+            if (!actionGate.tryAcquire()) { json(x,409,Map.of("error","Другое действие ещё выполняется")); return; }
+            try {
+                try { awake.set(value.equals("on")); }
+                catch (IOException e) { json(x,502,Map.of("error",e.getMessage())); return; }
+                json(x,200,Map.of("keepAwake",awake.active()));
+            } finally { actionGate.release(); }
         } else if (path.equals("/api/actions")) {
             if (!method(x,"GET")) return;
             json(x,200,actions.list());
@@ -119,13 +148,16 @@ final class RemoteHandler implements HttpHandler {
             if (!actions.supports(id)) throw new NoSuchElementException("Действие не найдено");
             if (!actionGate.tryAcquire()) { json(x,409,Map.of("error","Другое действие ещё выполняется")); return; }
             try {
-                try { actions.run(id); }
+                try {
+                    if (id.equals("sleep")) awake.set(false);
+                    actions.run(id);
+                }
                 catch (IOException e) {
                     System.err.println("Действие " + id + ": " + e.getMessage());
                     json(x,502,Map.of("error",e.getMessage())); return;
                 }
                 System.out.println(Instant.now() + " action=" + id + " OK");
-                json(x,200,Map.of("message","Действие выполнено"));
+                json(x,200,Map.of("message","Действие выполнено","keepAwake",awake.active()));
             } finally { actionGate.release(); }
         } else if (path.equals("/api/upload")) {
             if (!method(x,"POST")) return;
@@ -165,4 +197,5 @@ final class RemoteHandler implements HttpHandler {
         x.getResponseHeaders().set("Content-Type",type); x.sendResponseHeaders(status,body.length);
         x.getResponseBody().write(body);
     }
+    @Override public void close() { awake.close(); }
 }

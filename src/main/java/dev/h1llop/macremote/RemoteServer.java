@@ -11,12 +11,14 @@ final class RemoteServer implements AutoCloseable {
     private final ExecutorService workers = Executors.newFixedThreadPool(8);
     private final Set<String> hosts;
     private final Pairing pairing;
+    private final RemoteHandler handler;
     RemoteServer(Config config, String token, MacActions actions) throws IOException {
         pairing = new Pairing(token);
         server = HttpServer.create(new InetSocketAddress(config.host(), config.port()),16);
         try {
             hosts = localHosts(server.getAddress().getPort());
-            server.createContext("/",new RemoteHandler(config,token,actions,hosts,pairing));
+            handler = new RemoteHandler(config,token,actions,hosts,pairing);
+            server.createContext("/",handler);
             server.setExecutor(workers);
         } catch (IOException | RuntimeException e) { server.stop(0); workers.shutdownNow(); throw e; }
     }
@@ -34,5 +36,5 @@ final class RemoteServer implements AutoCloseable {
         }
         return names;
     }
-    @Override public void close() { server.stop(1); workers.shutdownNow(); }
+    @Override public void close() { server.stop(1); workers.shutdownNow(); handler.close(); }
 }

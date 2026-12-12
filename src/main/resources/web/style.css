@@ -470,3 +470,13 @@ select { width: 100%; background: var(--bg); color: var(--text); border: 1px sol
   .pairing-panel { grid-template-columns: 1fr; }
   #pairing-qr { justify-self: center; }
 }
+
+/* Clipboard, power and temporary idle-sleep prevention */
+.awake-panel, .clipboard-panel { margin-bottom: 24px; }
+.stats dd.power-state { font-size: 13px; line-height: 1.5; }
+#awake-toggle.active { background: var(--accent); color: #18210e; border-color: var(--accent); }
+#clipboard-text { display: block; width: 100%; padding: 14px; margin: 8px 0 14px; border: 1px solid #3b3e48; border-radius: 11px; background: var(--bg); color: var(--text); font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; }
+#clipboard-text:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.clipboard-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.clipboard-buttons .primary { justify-content: center; }
+.clipboard-panel .section-heading { margin-top: 12px; margin-bottom: 0; }

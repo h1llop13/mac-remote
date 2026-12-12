@@ -8,6 +8,10 @@ let actionTimeoutMs = 130000;
 let loggedIn = false;
 let actionBusy = false;
 let uploadBusy = false;
+let clipboardBusy = false;
+let awakeBusy = false;
+let keepAwake = false;
+let awakeRevision = 0;
 let polling = false;
 let screenshotUrl = '';
 let pendingAction = null;
@@ -44,6 +48,7 @@ function logout() {
   $('status').textContent = 'Не подключён'; $('status').classList.remove('online');
   $('actions').replaceChildren(); $('code').value = ''; $('message').hidden = true;
   $('file').value = ''; history.length = 0; renderHistory();
+  $('clipboard-text').value = ''; updateClipboard(); renderKeepAwake(false);
 }
 async function api(path, options = {}) {
   const controller = new AbortController();
@@ -91,7 +96,23 @@ function setBusy(value) {
   actionBusy = value;
   for (const button of $('actions').querySelectorAll('button')) button.disabled = value || button.dataset.enabled !== 'true';
   $('screenshot-button').disabled = value;
-  $('disconnect').disabled = value || uploadBusy;
+  $('awake-toggle').disabled = value || awakeBusy;
+  updateDisconnect();
+}
+function updateDisconnect() { $('disconnect').disabled = actionBusy || uploadBusy || clipboardBusy || awakeBusy; }
+function renderKeepAwake(value) {
+  keepAwake = Boolean(value);
+  $('awake-toggle').textContent = keepAwake ? 'Выключить' : 'Включить';
+  $('awake-toggle').setAttribute('aria-checked', String(keepAwake));
+  $('awake-toggle').classList.toggle('active', keepAwake);
+  $('awake-state').textContent = keepAwake ? 'Включён — автоматический сон от бездействия запрещён.' : 'Выключен — сон по обычным настройкам Mac.';
+}
+function renderBattery(battery) {
+  $('computer-battery').textContent = battery?.available ? battery.percent + '%' : '—';
+  if (!battery?.available) { $('computer-power').textContent = battery?.message || 'Нет данных'; return; }
+  const states = { charging: 'Заряжается', discharging: 'Разряжается', charged: 'Заряжен', 'not-charging': 'Не заряжается' };
+  const source = battery.pluggedIn === true ? 'От сети' : battery.pluggedIn === false ? 'От батареи' : 'Источник неизвестен';
+  $('computer-power').textContent = source + (states[battery.state] ? ' · ' + states[battery.state] : '');
 }
 function renderActions(actions) {
   $('actions').replaceChildren();
@@ -123,8 +144,10 @@ function renderActions(actions) {
 async function runAction(action) {
   if (actionBusy || !loggedIn) return;
   setBusy(true); message('Выполняется: ' + action.title + '…');
+  if (action.id === 'sleep') awakeRevision++;
   try {
-    await api('/api/actions/' + action.id, { method: 'POST' });
+    const result = await api('/api/actions/' + action.id, { method: 'POST' });
+    if (typeof result.keepAwake === 'boolean') renderKeepAwake(result.keepAwake);
     message(action.id === 'sleep' ? 'Команда сна выполнена. Для продолжения разбуди Mac вручную.' : action.title + ': выполнено');
     record(action.title + ' — выполнено');
   } catch (error) { message(error.message, true); record(action.title + ' — нет подтверждения'); }
@@ -149,7 +172,8 @@ async function login() {
     loggedIn = true; remember(token);
     $('code').value = ''; $('login').hidden = true; $('dashboard').hidden = false; $('message').hidden = true;
     $('upload-limit').textContent = `До ${Math.floor(maxBytes / 1024 / 1024)} МБ. Папка сохранения задана на Mac.`;
-    renderActions(actions); renderComputer(status.computer); updateFile();
+    renderActions(actions); renderComputer(status.computer); renderBattery(status.battery);
+    renderKeepAwake(status.keepAwake); updateFile(); updateClipboard();
   } catch (error) { message(error.message, true); }
   finally { $('connect').disabled = false; }
 }
@@ -166,6 +190,31 @@ function updateFile() {
   $('file-label').textContent = file ? file.name : 'Выбрать файл';
   $('upload-button').disabled = uploadBusy || !file || file.size > maxBytes;
   if (file && file.size > maxBytes) message(`Файл больше ${Math.floor(maxBytes / 1024 / 1024)} МБ. Выбери другой.`, true);
+}
+function updateClipboard() {
+  const text = $('clipboard-text').value;
+  $('clipboard-text').disabled = clipboardBusy;
+  $('clipboard-send').disabled = clipboardBusy || !text || new TextEncoder().encode(text).length > 65536;
+  $('clipboard-get').disabled = clipboardBusy;
+  $('clipboard-copy').disabled = clipboardBusy || !text;
+  $('clipboard-clear').disabled = clipboardBusy || !text;
+}
+async function exchangeClipboard(send) {
+  if (clipboardBusy || !loggedIn) return;
+  const text = $('clipboard-text').value;
+  if (send && new TextEncoder().encode(text).length > 65536) { message('Текст превышает 64 КБ', true); return; }
+  const requestedToken = token;
+  clipboardBusy = true; updateClipboard(); updateDisconnect();
+  try {
+    const result = await api('/api/clipboard', send
+      ? { method: 'POST', headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: text }
+      : { method: 'GET' });
+    if (!loggedIn || token !== requestedToken) return;
+    if (!send) $('clipboard-text').value = result.text;
+    message(send ? 'Текст в буфере Mac' : result.text ? 'Текст получен с Mac' : 'В буфере Mac нет текста');
+    record(send ? 'Текст отправлен в буфер Mac' : 'Текст получен с Mac');
+  } catch (error) { message(error.message, true); }
+  finally { clipboardBusy = false; updateClipboard(); updateDisconnect(); }
 }
 function updateQr() {
   const address = $('mac-address').value;
@@ -194,6 +243,33 @@ async function refreshPairing(renew = false) {
 }
 $('login-form').addEventListener('submit', event => { event.preventDefault(); connect($('code').value.trim()); });
 $('disconnect').addEventListener('click', logout);
+$('awake-toggle').addEventListener('click', async () => {
+  if (actionBusy || awakeBusy || !loggedIn) return;
+  awakeRevision++;
+  awakeBusy = true; $('awake-toggle').disabled = true; updateDisconnect();
+  try {
+    const result = await api('/api/awake', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: keepAwake ? 'off' : 'on' });
+    renderKeepAwake(result.keepAwake);
+    message(keepAwake ? 'Режим «Не засыпать» включён' : 'Режим «Не засыпать» выключен');
+    record(keepAwake ? 'Запрет автоматического сна включён' : 'Запрет автоматического сна выключен');
+  } catch (error) { message(error.message, true); }
+  finally { awakeBusy = false; $('awake-toggle').disabled = actionBusy; updateDisconnect(); }
+});
+$('clipboard-text').addEventListener('input', updateClipboard);
+$('clipboard-get').addEventListener('click', () => exchangeClipboard(false));
+$('clipboard-send').addEventListener('click', () => exchangeClipboard(true));
+$('clipboard-clear').addEventListener('click', () => { $('clipboard-text').value = ''; updateClipboard(); });
+$('clipboard-copy').addEventListener('click', async () => {
+  const text = $('clipboard-text').value;
+  if (!text) return;
+  try {
+    if (globalThis.navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text); message('Текст скопирован'); return;
+    }
+  } catch { /* Local HTTP may not permit the Clipboard API. Select text instead. */ }
+  $('clipboard-text').focus(); $('clipboard-text').select();
+  message('Текст выделен. Выбери «Скопировать» в меню телефона.');
+});
 $('file').addEventListener('change', updateFile);
 $('cancel-action').addEventListener('click', () => $('confirm-dialog').close());
 $('confirm-action').addEventListener('click', async () => {
@@ -221,18 +297,23 @@ $('clear-screenshot').addEventListener('click', clearScreenshot);
 $('upload-form').addEventListener('submit', async event => {
   event.preventDefault(); const file = $('file').files[0];
   if (!file || uploadBusy || file.size > maxBytes) return;
-  uploadBusy = true; updateFile(); $('disconnect').disabled = true; message('Передаём файл на Mac…');
+  uploadBusy = true; updateFile(); updateDisconnect(); message('Передаём файл на Mac…');
   try {
     const result = await api('/api/upload', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file });
     message('Сохранено: ' + result.filename); record('Передан файл: ' + file.name); $('file').value = '';
   } catch (error) { message(error.message, true); }
-  finally { uploadBusy = false; updateFile(); $('disconnect').disabled = actionBusy; }
+  finally { uploadBusy = false; updateFile(); updateDisconnect(); }
 });
 async function poll() {
   if (document.hidden || polling) return;
   polling = true;
   try {
-    if (loggedIn) renderComputer((await api('/api/status')).computer);
+    if (loggedIn) {
+      const observedAwakeRevision = awakeRevision;
+      const status = await api('/api/status');
+      renderComputer(status.computer); renderBattery(status.battery);
+      if (!awakeBusy && observedAwakeRevision === awakeRevision) renderKeepAwake(status.keepAwake);
+    }
     if (onMac) await refreshPairing();
   } catch { } finally { polling = false; }
 }
