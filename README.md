@@ -100,4 +100,8 @@ node --test src/test/js/app.test.cjs
 
 [Техническое задание](docs/SPEC.md) · [Результаты проверки](docs/VALIDATION.md)
 
+## Публикация релиза
+
+Из обычного терминала: `sh scripts/publish_release.sh`. Нужны GitHub CLI, Git и Python 3. Скрипт отправит main и дождётся Actions. Релиз создаётся после успешных тестов, если для версии из pom.xml есть файл releases/vВЕРСИЯ.md. Уже опубликованная версия не перезаписывается.
+
 Лицензия MIT. ZXing распространяется по Apache License 2.0.

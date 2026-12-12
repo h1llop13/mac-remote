@@ -1,5 +1,7 @@
 /target/
 /dist/
+__pycache__/
+*.pyc
 /config.properties
 /.access-token
 /received/
