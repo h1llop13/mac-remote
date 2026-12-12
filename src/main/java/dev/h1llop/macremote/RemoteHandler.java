@@ -3,6 +3,7 @@ package dev.h1llop.macremote;
 import com.sun.net.httpserver.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.net.URLDecoder;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.*;
@@ -16,10 +17,14 @@ final class RemoteHandler implements HttpHandler {
     private final MacActions actions;
     private final UploadStore uploads;
     private final Set<String> hosts;
+    private final Pairing pairing;
 
     RemoteHandler(Config config, String token, MacActions actions, Set<String> hosts) throws IOException {
+        this(config,token,actions,hosts,new Pairing(token));
+    }
+    RemoteHandler(Config config, String token, MacActions actions, Set<String> hosts, Pairing pairing) throws IOException {
         this.config = config; this.token = token.getBytes(StandardCharsets.UTF_8); this.actions = actions;
-        this.hosts = Set.copyOf(hosts);
+        this.hosts = Set.copyOf(hosts); this.pairing = pairing;
         uploads = new UploadStore(config.uploadDirectory(), config.maxUploadBytes());
     }
 
@@ -35,6 +40,16 @@ final class RemoteHandler implements HttpHandler {
                     json(exchange,403,Map.of("error","Запрос с другого сайта запрещён")); return;
                 }
                 String path = exchange.getRequestURI().getPath();
+                if (path.equals("/api/pair")) {
+                    if (!method(exchange,"POST")) return;
+                    byte[] body = exchange.getRequestBody().readNBytes(33);
+                    if (body.length > 32) throw new IllegalArgumentException("Нужен код из 6 цифр");
+                    String access = pairing.connect(new String(body,StandardCharsets.UTF_8).strip());
+                    json(exchange,200,Map.of("token",access)); return;
+                }
+                if (path.equals("/api/pairing") || path.equals("/api/pairing/new") || path.equals("/api/pairing/qr")) {
+                    localPairing(exchange,path); return;
+                }
                 if (path.startsWith("/api/")) {
                     String auth = exchange.getRequestHeaders().getFirst("Authorization");
                     if (auth == null || !auth.startsWith("Bearer ") || !MessageDigest.isEqual(token,auth.substring(7).getBytes(StandardCharsets.UTF_8))) {
@@ -42,6 +57,9 @@ final class RemoteHandler implements HttpHandler {
                     }
                     api(exchange,path);
                 } else asset(exchange,path);
+            } catch (Pairing.Rejected e) {
+                if (e.status == 429) exchange.getResponseHeaders().set("Retry-After","60");
+                json(exchange,e.status,Map.of("error",e.getMessage()));
             } catch (UploadStore.TooLarge e) { json(exchange,413,Map.of("error","Файл превышает лимит"));
             } catch (IllegalArgumentException e) { json(exchange,400,Map.of("error",e.getMessage()));
             } catch (NoSuchElementException e) { json(exchange,404,Map.of("error",e.getMessage()));
@@ -54,18 +72,51 @@ final class RemoteHandler implements HttpHandler {
         }
     }
 
+    private void localPairing(HttpExchange x, String path) throws IOException {
+        String host = x.getRequestHeaders().getFirst("Host");
+        if (!x.getRemoteAddress().getAddress().isLoopbackAddress() ||
+                !(host.startsWith("127.0.0.1:") || host.startsWith("localhost:"))) {
+            json(x,403,Map.of("error","Код и QR доступны только на самом Mac через 127.0.0.1")); return;
+        }
+        if (!method(x,path.endsWith("/new") ? "POST" : "GET")) return;
+        if (path.endsWith("/new")) pairing.renew();
+        var code = pairing.current();
+        List<String> addresses = hosts.stream().filter(h -> !h.startsWith("127.") && !h.startsWith("localhost:")).sorted().toList();
+        if (path.endsWith("/qr")) {
+            String query = x.getRequestURI().getRawQuery();
+            if (query == null || !query.startsWith("address=")) throw new IllegalArgumentException("Выбери адрес Mac");
+            String address = URLDecoder.decode(query.substring(8),StandardCharsets.UTF_8);
+            if (!addresses.contains(address)) throw new IllegalArgumentException("Адрес не принадлежит Mac");
+            send(x,200,"image/svg+xml",PairingQr.svg("http://"+address+"/#code="+code.value()));
+        } else {
+            json(x,200,Map.of("code",code.value(),"expiresAt",code.expiresAt().toString(),"addresses",addresses,
+                    "token",new String(token,StandardCharsets.UTF_8)));
+        }
+    }
+
     private void api(HttpExchange x, String path) throws IOException, InterruptedException {
         if (path.equals("/api/status")) {
             if (!method(x,"GET")) return;
             json(x,200,Map.of("name","Mac Remote","time",Instant.now().toString(),"maxUploadBytes",config.maxUploadBytes(),
-                    "actionTimeoutMs",config.timeoutSeconds() * 1000L * Math.max(1,config.apps().size()) + 10000));
+                    "actionTimeoutMs",config.timeoutSeconds() * 1000L * Math.max(1,config.apps().size()) + 10000,
+                    "computer",SystemStatus.read(config.uploadDirectory())));
         } else if (path.equals("/api/actions")) {
             if (!method(x,"GET")) return;
             json(x,200,actions.list());
+        } else if (path.equals("/api/screenshot")) {
+            if (!method(x,"POST")) return;
+            if (!actionGate.tryAcquire()) { json(x,409,Map.of("error","Другое действие ещё выполняется")); return; }
+            try {
+                byte[] image;
+                try { image = actions.screenshot(); }
+                catch (IOException e) { json(x,502,Map.of("error",e.getMessage())); return; }
+                x.getResponseHeaders().set("Content-Disposition","inline; filename=\"mac-screenshot.png\"");
+                send(x,200,"image/png",image);
+            } finally { actionGate.release(); }
         } else if (path.startsWith("/api/actions/")) {
             if (!method(x,"POST")) return;
             String id = path.substring("/api/actions/".length());
-            if (!Set.of("workspace","project","lock").contains(id)) throw new NoSuchElementException("Действие не найдено");
+            if (!actions.supports(id)) throw new NoSuchElementException("Действие не найдено");
             if (!actionGate.tryAcquire()) { json(x,409,Map.of("error","Другое действие ещё выполняется")); return; }
             try {
                 try { actions.run(id); }
@@ -107,7 +158,7 @@ final class RemoteHandler implements HttpHandler {
         x.getResponseHeaders().set("X-Content-Type-Options","nosniff");
         x.getResponseHeaders().set("Referrer-Policy","no-referrer");
         x.getResponseHeaders().set("X-Frame-Options","DENY");
-        x.getResponseHeaders().set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+        x.getResponseHeaders().set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     }
     private void json(HttpExchange x, int status, Object body) throws IOException { send(x,status,"application/json; charset=utf-8",Json.encode(body).getBytes(StandardCharsets.UTF_8)); }
     private void send(HttpExchange x, int status, String type, byte[] body) throws IOException {

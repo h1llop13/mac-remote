@@ -2,6 +2,7 @@ package dev.h1llop.macremote;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
@@ -14,8 +15,12 @@ final class MacActions {
         return List.of(
                 Map.of("id","workspace","title","Рабочее окружение","description",String.join(" · ", config.apps()),"enabled",true),
                 Map.of("id","project","title","Запустить проект","description",config.projectEnabled() ? config.shortcut() : "Сначала настрой команду на Mac","enabled",config.projectEnabled()),
-                Map.of("id","lock","title","Заблокировать Mac","description","Потребуется пароль для входа","enabled",true));
+                Map.of("id","lock","title","Заблокировать Mac","description","Потребуется пароль для входа","enabled",true),
+                Map.of("id","display-off","title","Погасить экран","description","Mac продолжит работать","enabled",true),
+                Map.of("id","sleep","title","Усыпить Mac","description","Пульт отключится до пробуждения","enabled",true),
+                Map.of("id","uploads","title","Открыть загрузки","description","Папка полученных файлов в Finder","enabled",true));
     }
+    boolean supports(String id) { return list().stream().anyMatch(a -> a.get("id").equals(id)); }
     void run(String id) throws IOException, InterruptedException {
         Duration timeout = Duration.ofSeconds(config.timeoutSeconds());
         switch (id) {
@@ -28,8 +33,30 @@ final class MacActions {
             }
             case "lock" -> executor.execute(List.of("/usr/bin/osascript", "-e",
                     "tell application \"System Events\" to key code 12 using {control down, command down}"), timeout);
+            case "display-off" -> executor.execute(List.of("/usr/bin/pmset","displaysleepnow"),timeout);
+            case "sleep" -> executor.execute(List.of("/usr/bin/pmset","sleepnow"),timeout);
+            case "uploads" -> executor.execute(List.of("/usr/bin/open",config.uploadDirectory().toString()),timeout);
             default -> throw new NoSuchElementException("Действие не найдено");
         }
+    }
+    byte[] screenshot() throws IOException, InterruptedException {
+        Path image = Files.createTempFile("mac-remote-screen-",".png");
+        try {
+            try {
+                executor.execute(List.of("/usr/sbin/screencapture","-x","-m","-t","png",image.toString()),
+                        Duration.ofSeconds(config.timeoutSeconds()));
+            } catch (IOException e) {
+                throw new IOException("Не удалось снять экран. Проверь разрешение на запись экрана для Terminal/Java. " + e.getMessage(),e);
+            }
+            try (var input = Files.newInputStream(image)) {
+                byte[] bytes = input.readNBytes(32*1024*1024+1);
+                byte[] signature = {(byte)137,80,78,71,13,10,26,10};
+                if (bytes.length > 32*1024*1024) throw new IOException("Скриншот превышает 32 МБ");
+                if (bytes.length < 8 || !Arrays.equals(signature,Arrays.copyOf(bytes,8)))
+                    throw new IOException("Скриншот недоступен. Разреши запись экрана для Terminal/Java в настройках macOS");
+                return bytes;
+            }
+        } finally { Files.deleteIfExists(image); }
     }
     static void executeProcess(List<String> command, Duration timeout) throws IOException, InterruptedException {
         Process process = new ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.DISCARD)

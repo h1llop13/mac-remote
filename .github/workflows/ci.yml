@@ -16,3 +16,4 @@ jobs:
           java-version: '21'
           cache: maven
       - run: mvn --batch-mode verify
+      - run: node --test src/test/js/app.test.cjs

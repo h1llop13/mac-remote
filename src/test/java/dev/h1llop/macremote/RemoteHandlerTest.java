@@ -84,12 +84,40 @@ class RemoteHandlerTest {
             assertEquals(200,first.get(3,TimeUnit.SECONDS).status); assertEquals(1,executions.get());
         }
     }
+    @Test void localOwnerCanGetQrAndRemotePhoneCanPairOnlyWithTheCode() throws Exception {
+        Config config = MacActionsTest.config(temp,false,16);
+        handler = new RemoteHandler(config,"test-token",new MacActions(config,(command,timeout) -> {}),
+                Set.of("127.0.0.1:8765","192.168.1.25:8765"));
+        var local = send(request("GET","/api/pairing")); assertEquals(200,local.status);
+        var code = java.util.regex.Pattern.compile("\"code\":\"([0-9]{6})\"").matcher(local.text()); assertTrue(code.find());
+        var remote = request("GET","/api/pairing"); remote.remote = new InetSocketAddress("192.168.1.99",50000);
+        assertEquals(403,send(remote).status);
+        var spoofed = request("GET","/api/pairing"); spoofed.requestHeaders.set("Host","192.168.1.25:8765");
+        assertEquals(403,send(spoofed).status);
+        var qr = send(request("GET","/api/pairing/qr?address=192.168.1.25%3A8765"));
+        assertEquals(200,qr.status); assertEquals("image/svg+xml",qr.responseHeaders.getFirst("Content-Type"));
+        assertEquals(400,send(request("GET","/api/pairing/qr?address=evil.example")).status);
+        var phone = request("POST","/api/pair").body(code.group(1)); phone.requestHeaders.remove("Authorization");
+        phone.remote = new InetSocketAddress("192.168.1.99",50000);
+        assertEquals(200,send(phone).status); assertTrue(phone.text().contains("test-token"));
+        assertEquals(410,send(request("POST","/api/pair").body(code.group(1))).status);
+    }
+    @Test void screenshotRequiresAuthAndIsNotStoredInUploads() throws Exception {
+        start((command,timeout) -> Files.write(Path.of(command.get(5)),new byte[]{(byte)137,80,78,71,13,10,26,10,1}));
+        var unauthorized = request("POST","/api/screenshot"); unauthorized.requestHeaders.remove("Authorization");
+        assertEquals(401,send(unauthorized).status);
+        assertEquals(405,send(request("GET","/api/screenshot")).status);
+        var screenshot = send(request("POST","/api/screenshot")); assertEquals(200,screenshot.status);
+        assertEquals("image/png",screenshot.responseHeaders.getFirst("Content-Type"));
+        try (var files = Files.list(temp)) { assertEquals(0,files.count()); }
+    }
     static final class Exchange extends HttpExchange {
         final Headers requestHeaders = new Headers(), responseHeaders = new Headers();
         final ByteArrayOutputStream output = new ByteArrayOutputStream();
         final String method, path;
         InputStream input = InputStream.nullInputStream();
         int status = -1;
+        InetSocketAddress remote = new InetSocketAddress("127.0.0.1",12345);
         Exchange(String method, String path) {
             this.method = method; this.path = path;
             requestHeaders.set("Host","127.0.0.1:8765"); requestHeaders.set("Authorization","Bearer test-token");
@@ -107,7 +135,7 @@ class RemoteHandlerTest {
         @Override public void sendResponseHeaders(int code, long length) throws IOException {
             if (status != -1) throw new IOException("Headers already sent"); status = code;
         }
-        @Override public InetSocketAddress getRemoteAddress() { return new InetSocketAddress("127.0.0.1",12345); }
+        @Override public InetSocketAddress getRemoteAddress() { return remote; }
         @Override public int getResponseCode() { return status; }
         @Override public InetSocketAddress getLocalAddress() { return new InetSocketAddress("127.0.0.1",8765); }
         @Override public String getProtocol() { return "HTTP/1.1"; }

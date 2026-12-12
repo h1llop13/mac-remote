@@ -10,17 +10,20 @@ final class RemoteServer implements AutoCloseable {
     private final HttpServer server;
     private final ExecutorService workers = Executors.newFixedThreadPool(8);
     private final Set<String> hosts;
+    private final Pairing pairing;
     RemoteServer(Config config, String token, MacActions actions) throws IOException {
+        pairing = new Pairing(token);
         server = HttpServer.create(new InetSocketAddress(config.host(), config.port()),16);
         try {
             hosts = localHosts(server.getAddress().getPort());
-            server.createContext("/",new RemoteHandler(config,token,actions,hosts));
+            server.createContext("/",new RemoteHandler(config,token,actions,hosts,pairing));
             server.setExecutor(workers);
         } catch (IOException | RuntimeException e) { server.stop(0); workers.shutdownNow(); throw e; }
     }
     void start() { server.start(); }
     int port() { return server.getAddress().getPort(); }
     Set<String> hosts() { return Set.copyOf(hosts); }
+    String pairingCode() { return pairing.current().value(); }
     private static Set<String> localHosts(int port) throws SocketException {
         Set<String> names = new HashSet<>(Set.of("localhost:"+port,"127.0.0.1:"+port));
         for (var network : Collections.list(NetworkInterface.getNetworkInterfaces())) {

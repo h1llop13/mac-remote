@@ -1,0 +1,5 @@
+Mac Remote includes ZXing Core 3.5.4.
+ZXing is a project of the ZXing authors: https://github.com/zxing/zxing
+ZXing is licensed under the Apache License, Version 2.0.
+A copy is included in META-INF/LICENSE-ZXING.txt.
+The Mac Remote application code is licensed under MIT.
