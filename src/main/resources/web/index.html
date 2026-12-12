@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101114">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Mac Remote">
+  <title>Mac Remote</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<main>
+  <header><span class="brand">MAC REMOTE <span class="version">/ 01</span></span><span id="status" class="status">Не подключён</span></header>
+  <section class="intro"><p class="eyebrow">ТВОЙ MAC. ПОД РУКОЙ.</p><h1>Меньше движений.<br><span>Больше дела.</span></h1><p class="subtitle">Открой приложения, запусти проект<br>или передай файл — прямо с телефона.</p></section>
+  <section id="login" class="panel">
+    <h2>Подключение к Mac</h2><p class="muted">Вставь ключ из терминала, в котором запущен Mac Remote.</p>
+    <form id="login-form"><label for="token">Ключ доступа</label><input id="token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Ключ из терминала" required><button class="primary" id="connect" type="submit">Подключиться <span aria-hidden="true">↗</span></button></form>
+    <p class="hint">Ключ хранится только до закрытия этой вкладки.</p>
+  </section>
+  <div id="dashboard" hidden>
+    <div class="section-heading"><h2>Быстрые действия</h2><button id="disconnect" class="text-button" type="button">Отключиться</button></div>
+    <div id="actions" class="actions"></div>
+    <section class="panel upload-panel"><div class="upload-heading"><div><p class="eyebrow">С IPHONE НА MAC</p><h2>Передать файл</h2></div><span class="upload-symbol" aria-hidden="true">↑</span></div>
+      <form id="upload-form"><label class="file-picker" for="file"><span id="file-label">Выбрать файл</span><span aria-hidden="true">＋</span><input type="file" id="file" class="file-input" required></label><p class="hint" id="upload-limit">Файл сохранится в папке MacRemote на Mac.</p><button class="primary" type="submit" id="upload-button" disabled>Отправить на Mac <span aria-hidden="true">→</span></button></form>
+    </section>
+    <section class="activity"><div class="section-heading"><h2>В этой вкладке</h2><span class="muted">Последние 5</span></div><ol id="history"><li class="empty">Здесь появятся твои действия.</li></ol></section>
+  </div>
+  <p id="message" role="status" aria-live="polite" hidden></p>
+  <footer><span class="footer-dot" aria-hidden="true"></span> Домашняя сеть <span class="footer-divider">/</span> Mac должен быть включён</footer>
+</main>
+<dialog id="lock-dialog"><h2>Заблокировать Mac?</h2><p class="muted">Для возвращения к работе понадобится пароль или Touch ID.</p><div class="dialog-buttons"><button type="button" id="cancel-lock" class="secondary">Отмена</button><button type="button" id="confirm-lock" class="primary">Заблокировать</button></div></dialog>
+</body>
+</html>

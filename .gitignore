@@ -1,0 +1,8 @@
+/target/
+/config.properties
+/.access-token
+/received/
+*.log
+.DS_Store
+.idea/
+*.iml
