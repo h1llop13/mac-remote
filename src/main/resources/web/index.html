@@ -12,7 +12,7 @@
 </head>
 <body>
 <main>
-  <header><span class="brand">MAC REMOTE <span class="version">/ 03</span></span><span id="status" class="status">Не подключён</span></header>
+  <header><span class="brand">MAC REMOTE <span class="version">/ 04</span></span><span id="status" class="status">Не подключён</span></header>
   <section class="intro"><p class="eyebrow">ТВОЙ MAC. ПОД РУКОЙ.</p><h1>Компьютер далеко.<br><span>Пульт — рядом.</span></h1><p class="subtitle">Приложения, экран, файлы и состояние Mac.<br>Подключись один раз и пользуйся.</p></section>
   <section id="pairing-panel" class="panel pairing-panel" hidden>
     <div><p class="eyebrow">ПОДКЛЮЧИТЬ IPHONE</p><h2>Наведи камеру на QR</h2><p class="muted">Или открой адрес ниже на телефоне и введи 6 цифр.</p>
@@ -28,9 +28,11 @@
     <p class="hint">Подключение сохранится в этом браузере. Чтобы забыть Mac, нажми «Отключиться».</p>
   </section>
   <div id="dashboard" hidden>
+    <section id="alerts-panel" class="panel alerts-panel" aria-live="polite" hidden><h2>Обрати внимание</h2><ul id="alerts-list"></ul></section>
     <section class="panel computer-panel"><div class="section-heading"><h2>Состояние Mac</h2><span id="computer-system" class="muted"></span></div>
       <dl class="stats"><div><dt>Процессор</dt><dd id="computer-cpu">—</dd></div><div><dt>Память с учётом кэша</dt><dd id="computer-memory">—</dd></div><div><dt>Свободно на диске загрузок</dt><dd id="computer-disk">—</dd></div><div><dt>Пульт работает</dt><dd id="computer-uptime">—</dd></div><div><dt>Батарея</dt><dd id="computer-battery">—</dd></div><div><dt>Питание</dt><dd id="computer-power" class="power-state">—</dd></div></dl>
     </section>
+    <section class="panel project-panel"><div class="section-heading"><h2>Проект</h2><span id="project-status" class="status">Не проверяется</span></div><p id="project-message" class="muted">Настрой сценарии запуска и остановки в config.properties.</p></section>
     <section class="panel awake-panel"><div class="section-heading"><h2>Не засыпать</h2><button id="awake-toggle" class="secondary" type="button" role="switch" aria-checked="false">Включить</button></div><p id="awake-state" class="muted">Выключен — сон по обычным настройкам Mac.</p><p class="hint">Предотвращает автоматический сон от бездействия. Экран может погаснуть. Закрытие крышки и команда сна работают по правилам macOS.</p></section>
     <div class="section-heading"><h2>Быстрые действия</h2><button id="disconnect" class="text-button" type="button">Отключиться</button></div>
     <div id="actions" class="actions"></div>

@@ -116,7 +116,7 @@ function renderBattery(battery) {
 }
 function renderActions(actions) {
   $('actions').replaceChildren();
-  const icons = { workspace: '⌘', project: '↗', lock: '◈', sleep: '◒', 'display-off': '▱', uploads: '↓' };
+  const icons = { workspace: '⌘', project: '↗', 'project-stop': '□', 'project-restart': '↻', lock: '◈', sleep: '◒', 'display-off': '▱', uploads: '↓' };
   for (const action of actions) {
     const button = document.createElement('button'); button.type = 'button'; button.className = 'action';
     button.dataset.enabled = String(action.enabled); button.disabled = !action.enabled;
@@ -129,12 +129,14 @@ function renderActions(actions) {
     button.append(icon, copy);
     button.addEventListener('click', () => {
       if (actionBusy) return;
-      if (action.id === 'sleep' || action.id === 'lock') {
+      if (['sleep', 'lock', 'project-stop', 'project-restart'].includes(action.id)) {
         pendingAction = action;
         $('confirm-title').textContent = action.title + '?';
         $('confirm-description').textContent = action.id === 'sleep'
           ? 'Связь с пультом может пропасть. Разбудить Mac нужно будет вручную.'
-          : 'Для возвращения к работе понадобится пароль или Touch ID.';
+          : action.id === 'lock' ? 'Для возвращения к работе понадобится пароль или Touch ID.'
+          : action.id === 'project-stop' ? 'Будет выполнен настроенный сценарий остановки проекта.'
+          : 'Сначала выполнится сценарий остановки, затем сценарий запуска.';
         $('confirm-dialog').showModal();
       } else runAction(action);
     });
@@ -150,10 +152,24 @@ async function runAction(action) {
     if (typeof result.keepAwake === 'boolean') renderKeepAwake(result.keepAwake);
     message(action.id === 'sleep' ? 'Команда сна выполнена. Для продолжения разбуди Mac вручную.' : action.title + ': выполнено');
     record(action.title + ' — выполнено');
+    if (action.id.startsWith('project')) await poll();
   } catch (error) { message(error.message, true); record(action.title + ' — нет подтверждения'); }
   finally { setBusy(false); }
 }
 function gib(bytes) { return Number.isFinite(bytes) ? (bytes / 1024 ** 3).toFixed(1) + ' ГБ' : '—'; }
+function renderProject(project) {
+  const labels = { running: 'Отвечает', unavailable: 'Не отвечает', disabled: 'Не настроен', unchecked: 'Не проверяется' };
+  $('project-status').textContent = labels[project?.state] || 'Не проверяется';
+  $('project-status').classList.toggle('online', project?.state === 'running');
+  $('project-message').textContent = project?.message || 'Настрой сценарии и project.health-url в config.properties.';
+}
+function renderAlerts(alerts = []) {
+  $('alerts-list').replaceChildren();
+  $('alerts-panel').hidden = alerts.length === 0;
+  for (const alert of alerts) {
+    const item = document.createElement('li'); item.textContent = alert.message; $('alerts-list').append(item);
+  }
+}
 function renderComputer(info) {
   if (!info) return;
   $('computer-system').textContent = info.system;
@@ -174,6 +190,7 @@ async function login() {
     $('upload-limit').textContent = `До ${Math.floor(maxBytes / 1024 / 1024)} МБ. Папка сохранения задана на Mac.`;
     renderActions(actions); renderComputer(status.computer); renderBattery(status.battery);
     renderKeepAwake(status.keepAwake); updateFile(); updateClipboard();
+    renderProject(status.project); renderAlerts(status.alerts);
   } catch (error) { message(error.message, true); }
   finally { $('connect').disabled = false; }
 }
@@ -312,6 +329,7 @@ async function poll() {
       const observedAwakeRevision = awakeRevision;
       const status = await api('/api/status');
       renderComputer(status.computer); renderBattery(status.battery);
+      renderProject(status.project); renderAlerts(status.alerts);
       if (!awakeBusy && observedAwakeRevision === awakeRevision) renderKeepAwake(status.keepAwake);
     }
     if (onMac) await refreshPairing();

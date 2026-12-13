@@ -6,4 +6,4 @@ if ! command -v mvn >/dev/null 2>&1; then
   exit 1
 fi
 mvn --batch-mode -q verify
-exec java -jar target/mac-remote-0.3.0.jar
+exec java -jar target/mac-remote-0.4.0.jar

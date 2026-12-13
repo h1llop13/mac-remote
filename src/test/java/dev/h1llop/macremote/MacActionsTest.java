@@ -50,4 +50,22 @@ class MacActionsTest {
         var actions = new MacActions(config(Path.of("."),false,100),(command,timeout) -> path[0] = Path.of(command.get(5)));
         assertThrows(IOException.class,actions::screenshot); assertFalse(java.nio.file.Files.exists(path[0]));
     }
+    static Config projectConfig(Path folder) {
+        return new Config("127.0.0.1",0,List.of("Safari"),true,"Start",folder,100,2,"Stop",
+                java.net.URI.create("http://127.0.0.1:8080/health"),20,5L*1024*1024*1024);
+    }
+    @Test void restartStopsBeforeStartingAndIsUnavailableWithoutStopScenario() throws Exception {
+        var calls=new ArrayList<List<String>>();
+        var actions=new MacActions(projectConfig(Path.of(".")),(command,timeout) -> calls.add(command));
+        actions.run("project-restart");
+        assertEquals(List.of(List.of("/usr/bin/shortcuts","run","Stop"),List.of("/usr/bin/shortcuts","run","Start")),calls);
+        var disabled=new MacActions(config(Path.of("."),true,100),(command,timeout) -> fail("Must not execute"));
+        assertThrows(IllegalArgumentException.class,() -> disabled.run("project-stop"));
+    }
+    @Test void restartDoesNotStartAfterStopFailure() {
+        var calls=new ArrayList<List<String>>();
+        var actions=new MacActions(projectConfig(Path.of(".")),(command,timeout) -> { calls.add(command); throw new IOException("stop failed"); });
+        assertThrows(IOException.class,() -> actions.run("project-restart"));
+        assertEquals(1,calls.size()); assertEquals("Stop",calls.getFirst().getLast());
+    }
 }

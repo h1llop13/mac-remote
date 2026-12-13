@@ -15,12 +15,15 @@ final class MacActions {
         return List.of(
                 Map.of("id","workspace","title","Рабочее окружение","description",String.join(" · ", config.apps()),"enabled",true),
                 Map.of("id","project","title","Запустить проект","description",config.projectEnabled() ? config.shortcut() : "Сначала настрой команду на Mac","enabled",config.projectEnabled()),
+                Map.of("id","project-stop","title","Остановить проект","description",config.stopShortcut().isEmpty() ? "Настрой команду остановки" : config.stopShortcut(),"enabled",canStopProject()),
+                Map.of("id","project-restart","title","Перезапустить проект","description","Сначала остановка, затем запуск","enabled",canStopProject()),
                 Map.of("id","lock","title","Заблокировать Mac","description","Потребуется пароль для входа","enabled",true),
                 Map.of("id","display-off","title","Погасить экран","description","Mac продолжит работать","enabled",true),
                 Map.of("id","sleep","title","Усыпить Mac","description","Пульт отключится до пробуждения","enabled",true),
                 Map.of("id","uploads","title","Открыть загрузки","description","Папка полученных файлов в Finder","enabled",true));
     }
     boolean supports(String id) { return list().stream().anyMatch(a -> a.get("id").equals(id)); }
+    private boolean canStopProject() { return config.projectEnabled() && !config.stopShortcut().isEmpty(); }
     void run(String id) throws IOException, InterruptedException {
         Duration timeout = Duration.ofSeconds(config.timeoutSeconds());
         switch (id) {
@@ -30,6 +33,14 @@ final class MacActions {
             case "project" -> {
                 if (!config.projectEnabled()) throw new IllegalArgumentException("Сначала настрой project.shortcut и project.enabled в config.properties");
                 executor.execute(List.of("/usr/bin/shortcuts", "run", config.shortcut()), timeout);
+            }
+            case "project-stop" -> {
+                if (!canStopProject()) throw new IllegalArgumentException("Настрой project.enabled и project.stop-shortcut");
+                executor.execute(List.of("/usr/bin/shortcuts","run",config.stopShortcut()),timeout);
+            }
+            case "project-restart" -> {
+                run("project-stop");
+                run("project");
             }
             case "lock" -> executor.execute(List.of("/usr/bin/osascript", "-e",
                     "tell application \"System Events\" to key code 12 using {control down, command down}"), timeout);

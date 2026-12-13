@@ -1,32 +1,36 @@
 package dev.h1llop.macremote;
 
 import java.nio.file.Path;
-import java.time.Duration;
-import java.util.List;
 
 public final class Main {
     private Main() { }
     public static void main(String[] args) {
+        boolean desktop=Boolean.getBoolean("macremote.desktop");
+        System.setProperty("apple.awt.UIElement","true");
+        AppRuntime app=null;
         try {
-            if (!System.getProperty("os.name").startsWith("Mac")) throw new IllegalStateException("Для запуска нужен macOS");
-            Config config = Config.load(Path.of("config.properties"));
-            String token = Config.token(Path.of(".access-token"));
-            RemoteServer server = new RemoteServer(config, token, new MacActions(config,MacActions::executeProcess));
-            Runtime.getRuntime().addShutdownHook(new Thread(server::close));
-            server.start();
-            System.out.println("Mac Remote запущен. Адреса для iPhone (та же домашняя сеть):");
-            server.hosts().stream().sorted().filter(s -> !s.startsWith("localhost") && !s.startsWith("127."))
-                    .forEach(host -> System.out.println("  http://" + host));
-            System.out.println("На Mac: http://127.0.0.1:" + server.port());
-            System.out.println("Код подключения (6 цифр, действует 10 минут): " + server.pairingCode());
-            System.out.println("QR-код и новый код подключения: открой страницу на Mac по адресу выше.");
-            System.out.println("Файлы: " + config.uploadDirectory());
-            System.out.println("Остановить: Ctrl+C. Mac должен оставаться включённым и не спать.");
-            try {
-                MacActions.executeProcess(List.of("/usr/bin/open","http://127.0.0.1:"+server.port()),Duration.ofSeconds(5));
-            } catch (Exception e) { System.err.println("Страница не открылась автоматически. Открой адрес на Mac вручную."); }
-        } catch (Exception e) {
-            System.err.println("Не удалось запустить Mac Remote: " + e.getMessage()); System.exit(1);
+            if(!System.getProperty("os.name").startsWith("Mac")) throw new IllegalStateException("Для запуска нужен macOS");
+            Path directory=AppPaths.directory(desktop,Path.of(System.getProperty("user.home")),Path.of("."));
+            AppPaths.prepare(directory);
+            if(desktop) AppPaths.redirectLogs(directory);
+            app=new AppRuntime(directory);
+            AppRuntime runtime=app;
+            Runtime.getRuntime().addShutdownHook(new Thread(runtime::close));
+            app.start();
+            MenuBar tray=MenuBar.install(app);
+            if(tray!=null) Runtime.getRuntime().addShutdownHook(new Thread(tray::close));
+            else if(desktop) throw new IllegalStateException("Строка меню недоступна в этой сессии macOS");
+            System.out.println("Остановка: меню Mac Remote или Ctrl+C. Настройки: "+app.configFile());
+            try { AppRuntime.open(app.localUrl()); } catch(Exception e) { System.err.println("Открой пульт вручную: "+app.localUrl()); }
+        } catch(Exception e) {
+            if(app!=null) app.close();
+            Throwable reason=e;
+            while(reason.getCause()!=null) reason=reason.getCause();
+            String message=reason instanceof java.net.BindException
+                    ? "Порт уже занят. Останови старую версию пульта и запусти приложение снова."
+                    : reason.getMessage()==null ? reason.getClass().getSimpleName() : reason.getMessage();
+            if(desktop) MenuBar.showError("Не удалось запустить пульт: "+message);
+            else { System.err.println("Не удалось запустить Mac Remote: "+e.getMessage()); System.exit(1); }
         }
     }
 }

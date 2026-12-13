@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises the complete HTTP handler without requiring a network socket. */
 class RemoteHandlerTest {
+    @AfterEach void closeHandler() { if(handler!=null) handler.close(); }
     @TempDir Path temp;
     AtomicInteger executions = new AtomicInteger();
     RemoteHandler handler;

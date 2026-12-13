@@ -60,6 +60,7 @@ with ZipFile(archive, 'w', compression=ZIP_DEFLATED) as output:
     output.writestr(entry, launcher)
 
 checksums = dist / 'SHA256SUMS'
-checksums.write_text(''.join(f'{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.name}\n' for file in [jar, archive]))
+artifacts = sorted(file for file in dist.glob(f'{name}*') if file.is_file() and file.suffix in {'.jar','.zip'})
+checksums.write_text(''.join(f'{hashlib.sha256(file.read_bytes()).hexdigest()}  {file.name}\n' for file in artifacts))
 for file in [jar, archive, checksums]:
     print(file.relative_to(root))

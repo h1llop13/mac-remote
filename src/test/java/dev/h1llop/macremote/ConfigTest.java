@@ -25,4 +25,15 @@ class ConfigTest {
         Path link = temp.resolve("link"); Files.createSymbolicLink(link,real);
         assertThrows(java.io.IOException.class,() -> Config.token(link));
     }
+    @Test void readsStopHealthAndThresholdsAndResolvesRelativeUploadsNearConfig() throws Exception {
+        Path file=temp.resolve("config.properties");
+        Files.writeString(file,"project.stop-shortcut=Stop Project\nproject.health-url=http://127.0.0.1:8080/health\nalerts.battery-percent=15\nalerts.disk-free-gb=2\nupload.directory=received\n");
+        var config=Config.load(file);
+        assertEquals("Stop Project",config.stopShortcut()); assertEquals("127.0.0.1",config.healthUrl().getHost());
+        assertEquals(15,config.lowBatteryPercent()); assertEquals(2L*1024*1024*1024,config.lowDiskBytes());
+        assertEquals(temp.resolve("received"),config.uploadDirectory());
+        Files.writeString(file,"project.health-url=/health"); assertThrows(IllegalArgumentException.class,() -> Config.load(file));
+        Files.writeString(file,"project.health-url=file:///tmp/health"); assertThrows(IllegalArgumentException.class,() -> Config.load(file));
+        Files.writeString(file,"alerts.battery-percent=101"); assertThrows(IllegalArgumentException.class,() -> Config.load(file));
+    }
 }

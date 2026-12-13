@@ -197,3 +197,29 @@ test('clipboard arriving after logout is discarded', async () => {
   assert.equal(result.elements.get('clipboard-text').value, '');
   assert.equal(result.elements.get('dashboard').hidden, true);
 });
+test('warnings and project state update after a successful status poll', async () => {
+  let healthy=false;
+  const result=await app({ saved:'token', response(url) {
+    const data=connectedResponse(url);
+    if(url==='/api/actions') return data;
+    return { ...data, project:{ state:healthy ? 'running' : 'unavailable', message:healthy ? 'Проект отвечает' : 'HTTP 503' },
+      alerts:healthy ? [] : [{ id:'project-unavailable', message:'HTTP 503' },{ id:'low-battery',message:'Низкий заряд' }] };
+  } });
+  assert.equal(result.elements.get('alerts-panel').hidden,false);
+  assert.equal(result.elements.get('alerts-list').children.length,2);
+  assert.equal(result.elements.get('project-status').textContent,'Не отвечает');
+  healthy=true; await result.context.poll();
+  assert.equal(result.elements.get('alerts-panel').hidden,true);
+  assert.equal(result.elements.get('project-status').textContent,'Отвечает');
+});
+test('project restart asks for confirmation before sending a single action', async () => {
+  const result=await app({ saved:'token', response(url) {
+    if(url==='/api/actions') return [{ id:'project-restart',title:'Перезапустить проект',description:'Стоп, затем старт',enabled:true }];
+    return connectedResponse(url);
+  } });
+  const button=result.elements.get('actions').children[0]; button.events.click();
+  assert.equal(result.elements.get('confirm-dialog').open,true);
+  assert.equal(result.calls.some(call => call.url==='/api/actions/project-restart'),false);
+  await result.elements.get('confirm-action').events.click();
+  assert.equal(result.calls.filter(call => call.url==='/api/actions/project-restart').length,1);
+});

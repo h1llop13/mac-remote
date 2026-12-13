@@ -480,3 +480,8 @@ select { width: 100%; background: var(--bg); color: var(--text); border: 1px sol
 .clipboard-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .clipboard-buttons .primary { justify-content: center; }
 .clipboard-panel .section-heading { margin-top: 12px; margin-bottom: 0; }
+
+.project-panel, .alerts-panel { margin-bottom: 24px; }
+.alerts-panel { border-color: #79642e; background: #29251b; }
+#alerts-list { padding-left: 18px; margin-bottom: 0; color: #efd99b; }
+#alerts-list li { border: 0; padding: 8px 0; }

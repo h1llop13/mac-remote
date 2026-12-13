@@ -4,8 +4,10 @@ __pycache__/
 *.pyc
 /config.properties
 /.access-token
+/.instance.lock
 /received/
 *.log
+*.log.*
 .DS_Store
 .idea/
 *.iml

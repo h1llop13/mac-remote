@@ -20,6 +20,7 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
     private final Pairing pairing;
     private final MacTools tools;
     private final KeepAwake awake;
+    private final ProjectMonitor project;
 
     RemoteHandler(Config config, String token, MacActions actions, Set<String> hosts) throws IOException {
         this(config,token,actions,hosts,new Pairing(token));
@@ -32,6 +33,7 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
         this.config = config; this.token = token.getBytes(StandardCharsets.UTF_8); this.actions = actions;
         this.hosts = Set.copyOf(hosts); this.pairing = pairing;
         this.tools = tools; this.awake = awake;
+        this.project = new ProjectMonitor(config);
         uploads = new UploadStore(config.uploadDirectory(), config.maxUploadBytes());
     }
 
@@ -104,9 +106,13 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
     private void api(HttpExchange x, String path) throws IOException, InterruptedException {
         if (path.equals("/api/status")) {
             if (!method(x,"GET")) return;
+            var computer=SystemStatus.read(config.uploadDirectory());
+            var battery=tools.battery();
+            var projectState=project.read();
             json(x,200,Map.of("name","Mac Remote","time",Instant.now().toString(),"maxUploadBytes",config.maxUploadBytes(),
-                    "actionTimeoutMs",config.timeoutSeconds() * 1000L * Math.max(1,config.apps().size()) + 10000,
-                    "computer",SystemStatus.read(config.uploadDirectory()),"battery",tools.battery(),"keepAwake",awake.active()));
+                    "actionTimeoutMs",config.timeoutSeconds() * 1000L * Math.max(2,config.apps().size()) + 10000,
+                    "computer",computer,"battery",battery,"keepAwake",awake.active(),"project",projectState,
+                    "alerts",Alerts.create(config,computer,battery,projectState)));
         } else if (path.equals("/api/clipboard")) {
             try {
                 if (x.getRequestMethod().equals("GET")) {
@@ -197,5 +203,5 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
         x.getResponseHeaders().set("Content-Type",type); x.sendResponseHeaders(status,body.length);
         x.getResponseBody().write(body);
     }
-    @Override public void close() { awake.close(); }
+    @Override public void close() { awake.close(); project.close(); }
 }
