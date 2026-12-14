@@ -23,4 +23,15 @@ class AppPathsTest {
             next.close(); assertThrows(java.io.IOException.class,next::start);
         }
     }
+    @Test void appliesSettingsWhileStoppedWithoutStartingServerOrChangingToken() throws Exception {
+        try(var app=new AppRuntime(temp)) {
+            Path token=temp.resolve(".access-token"); Files.writeString(token,"private unchanged value");
+            var store=new SettingsStore(app.configFile());
+            store.save(java.util.Map.of("server.port","9876","upload.max-mb","42"),store.read().revision());
+            app.applySettings();
+            assertFalse(app.running()); assertEquals(9876,app.currentConfig().port());
+            assertEquals(42L*1024*1024,app.currentConfig().maxUploadBytes());
+            assertEquals("private unchanged value",Files.readString(token));
+        }
+    }
 }

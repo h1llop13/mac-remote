@@ -65,8 +65,8 @@ with tempfile.TemporaryDirectory(prefix='macos-build-', dir=root / 'target') as 
         plistlib.dump(info, file)
     subprocess.run(['/usr/bin/codesign', '--force', '--deep', '--sign', '-', str(app)], check=True)
     subprocess.run(['/usr/bin/codesign', '--verify', '--deep', '--strict', str(app)], check=True)
-    destination = dist / f'macos-{arch}' / 'MacRemote.app'
-    destination.parent.mkdir(exist_ok=True)
+    destination = dist / f'macos-{arch}' / version / 'MacRemote.app'
+    destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists():
         with (destination / 'Contents/Info.plist').open('rb') as file:
             previous = plistlib.load(file)

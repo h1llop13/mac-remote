@@ -16,10 +16,17 @@ public final class Main {
             app=new AppRuntime(directory);
             AppRuntime runtime=app;
             Runtime.getRuntime().addShutdownHook(new Thread(runtime::close));
-            app.start();
             MenuBar tray=MenuBar.install(app);
             if(tray!=null) Runtime.getRuntime().addShutdownHook(new Thread(tray::close));
             else if(desktop) throw new IllegalStateException("Строка меню недоступна в этой сессии macOS");
+            try { app.start(); }
+            catch(Exception failure) {
+                if(tray==null) throw failure;
+                MenuBar.showError("Сервер не запустился. Проверь порт и папку загрузок в настройках. "+failure.getMessage());
+                SettingsWindow.open(app,tray::refresh);
+                return;
+            }
+            if(tray!=null) tray.refresh();
             System.out.println("Остановка: меню Mac Remote или Ctrl+C. Настройки: "+app.configFile());
             try { AppRuntime.open(app.localUrl()); } catch(Exception e) { System.err.println("Открой пульт вручную: "+app.localUrl()); }
         } catch(Exception e) {

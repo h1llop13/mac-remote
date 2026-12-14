@@ -3,6 +3,8 @@
 __pycache__/
 *.pyc
 /config.properties
+/config.properties.bak
+/.config-*.tmp
 /.access-token
 /.instance.lock
 /received/

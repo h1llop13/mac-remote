@@ -36,4 +36,11 @@ class ConfigTest {
         Files.writeString(file,"project.health-url=file:///tmp/health"); assertThrows(IllegalArgumentException.class,() -> Config.load(file));
         Files.writeString(file,"alerts.battery-percent=101"); assertThrows(IllegalArgumentException.class,() -> Config.load(file));
     }
+    @Test void disabledProjectCanHaveAnEmptyNameAndLegacyBooleanCaseStillWorks() throws Exception {
+        Path file=temp.resolve("config.properties");
+        Files.writeString(file,"project.enabled=FALSE\nproject.shortcut=\n");
+        assertFalse(Config.load(file).projectEnabled());
+        Files.writeString(file,"project.enabled=TRUE\nproject.shortcut=My Project\n");
+        assertTrue(Config.load(file).projectEnabled());
+    }
 }
