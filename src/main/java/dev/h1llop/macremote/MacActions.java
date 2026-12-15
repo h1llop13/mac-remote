@@ -20,6 +20,9 @@ final class MacActions {
                 Map.of("id","lock","title","Заблокировать Mac","description","Потребуется пароль для входа","enabled",true),
                 Map.of("id","display-off","title","Погасить экран","description","Mac продолжит работать","enabled",true),
                 Map.of("id","sleep","title","Усыпить Mac","description","Пульт отключится до пробуждения","enabled",true),
+                Map.of("id","volume-down","title","Тише","description","Убавить громкость на 5","enabled",true),
+                Map.of("id","volume-mute","title","Переключить звук","description","Выключить или вернуть звук","enabled",true),
+                Map.of("id","volume-up","title","Громче","description","Прибавить громкость на 5","enabled",true),
                 Map.of("id","uploads","title","Открыть загрузки","description","Папка полученных файлов в Finder","enabled",true));
     }
     boolean supports(String id) { return list().stream().anyMatch(a -> a.get("id").equals(id)); }
@@ -46,6 +49,14 @@ final class MacActions {
                     "tell application \"System Events\" to key code 12 using {control down, command down}"), timeout);
             case "display-off" -> executor.execute(List.of("/usr/bin/pmset","displaysleepnow"),timeout);
             case "sleep" -> executor.execute(List.of("/usr/bin/pmset","sleepnow"),timeout);
+            case "volume-down", "volume-up", "volume-mute" -> {
+                String script = switch (id) {
+                    case "volume-down" -> "set v to (output volume of (get volume settings)) - 5\nif v < 0 then set v to 0\nset volume output volume v";
+                    case "volume-up" -> "set v to (output volume of (get volume settings)) + 5\nif v > 100 then set v to 100\nset volume output volume v";
+                    default -> "if output muted of (get volume settings) then\nset volume without output muted\nelse\nset volume with output muted\nend if";
+                };
+                executor.execute(List.of("/usr/bin/osascript", "-e", script), timeout);
+            }
             case "uploads" -> executor.execute(List.of("/usr/bin/open",config.uploadDirectory().toString()),timeout);
             default -> throw new NoSuchElementException("Действие не найдено");
         }

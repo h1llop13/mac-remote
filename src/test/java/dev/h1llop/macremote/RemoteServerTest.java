@@ -33,7 +33,9 @@ class RemoteServerTest {
     HttpResponse<String> send(HttpRequest request) throws Exception { return client.send(request,HttpResponse.BodyHandlers.ofString()); }
     @AfterEach void stop() { if (server != null) server.close(); client.close(); }
     @Test void servesUiAndProtectsAllApiEndpoints() throws Exception {
-        start(); var page = send(HttpRequest.newBuilder(uri("/")).GET().build());
+        start();
+        assertEquals(Set.of("localhost:"+server.port(),"127.0.0.1:"+server.port()),server.hosts());
+        var page = send(HttpRequest.newBuilder(uri("/")).GET().build());
         assertEquals(200,page.statusCode()); assertTrue(page.body().contains("Mac Remote"));
         assertTrue(page.headers().firstValue("Content-Security-Policy").orElseThrow().contains("frame-ancestors 'none'"));
         for (String path : List.of("/api/status","/api/actions","/api/actions/lock","/api/upload"))

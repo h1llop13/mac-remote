@@ -16,7 +16,7 @@ final class RemoteServer implements AutoCloseable {
         pairing = new Pairing(token);
         server = HttpServer.create(new InetSocketAddress(config.host(), config.port()),16);
         try {
-            hosts = localHosts(server.getAddress().getPort());
+            hosts = localHosts(server.getAddress());
             handler = new RemoteHandler(config,token,actions,hosts,pairing);
             server.createContext("/",handler);
             server.setExecutor(workers);
@@ -26,8 +26,10 @@ final class RemoteServer implements AutoCloseable {
     int port() { return server.getAddress().getPort(); }
     Set<String> hosts() { return Set.copyOf(hosts); }
     String pairingCode() { return pairing.current().value(); }
-    private static Set<String> localHosts(int port) throws SocketException {
+    private static Set<String> localHosts(InetSocketAddress bound) throws SocketException {
+        int port = bound.getPort();
         Set<String> names = new HashSet<>(Set.of("localhost:"+port,"127.0.0.1:"+port));
+        if (bound.getAddress().isLoopbackAddress()) return names;
         for (var network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
             if (!network.isUp()) continue;
             for (var address : Collections.list(network.getInetAddresses())) {

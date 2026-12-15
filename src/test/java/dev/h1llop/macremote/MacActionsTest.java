@@ -36,6 +36,23 @@ class MacActionsTest {
         actions.run("sleep"); actions.run("display-off");
         assertEquals(List.of(List.of("/usr/bin/pmset","sleepnow"),List.of("/usr/bin/pmset","displaysleepnow")),calls);
     }
+    @Test void soundControlsOnlyRunTheThreeFixedScripts() throws Exception {
+        var calls = new ArrayList<List<String>>();
+        var actions = new MacActions(config(Path.of("."),false,100),(command,timeout) -> calls.add(command));
+        for (String id : List.of("volume-up","volume-down","volume-mute")) {
+            assertTrue(actions.supports(id));
+            actions.run(id);
+        }
+        assertThrows(NoSuchElementException.class, () -> actions.run("volume-105"));
+        assertEquals(3,calls.size());
+        for (var call : calls) {
+            assertEquals(List.of("/usr/bin/osascript","-e"),call.subList(0,2));
+            assertEquals(3,call.size());
+        }
+        assertTrue(calls.get(0).getLast().contains("if v > 100 then set v to 100"));
+        assertTrue(calls.get(1).getLast().contains("if v < 0 then set v to 0"));
+        assertTrue(calls.get(2).getLast().contains("without output muted"));
+    }
     @Test void screenshotIsReturnedAndTemporaryFileIsRemoved() throws Exception {
         var path = new Path[1];
         byte[] png = {(byte)137,80,78,71,13,10,26,10,1,2,3};

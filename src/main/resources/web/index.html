@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101114">
+  <meta name="theme-color" content="#101214">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Mac Remote">
   <title>Mac Remote</title>
@@ -11,49 +11,159 @@
   <script defer src="/app.js"></script>
 </head>
 <body>
-<main>
-  <header><span class="brand">MAC REMOTE <span class="version">/ 05</span></span><span id="status" class="status">Не подключён</span></header>
-  <section class="intro"><p class="eyebrow">ТВОЙ MAC. ПОД РУКОЙ.</p><h1>Компьютер далеко.<br><span>Пульт — рядом.</span></h1><p class="subtitle">Приложения, экран, файлы и состояние Mac.<br>Подключись один раз и пользуйся.</p></section>
-  <section id="pairing-panel" class="panel pairing-panel" hidden>
-    <div><p class="eyebrow">ПОДКЛЮЧИТЬ IPHONE</p><h2>Наведи камеру на QR</h2><p class="muted">Или открой адрес ниже на телефоне и введи 6 цифр.</p>
-      <p id="pairing-code" class="pairing-code"></p><p id="pairing-expires" class="hint"></p>
-      <label for="mac-address">Адрес домашней сети</label><select id="mac-address"></select><p id="phone-address" class="hint"></p>
-      <p id="pairing-network-hint" class="muted" hidden>Нет сетевого адреса. Подключи Mac к домашнему Wi-Fi и перезапусти сервер.</p>
-      <button id="renew-code" class="text-button" type="button">Обновить код</button>
-    </div><img id="pairing-qr" alt="QR-код подключения iPhone" width="220" height="220">
-  </section>
-  <section id="login" class="panel">
-    <h2>Подключение к Mac</h2><p class="muted">Введи 6 цифр со страницы Mac или из терминала.</p>
-    <form id="login-form"><label for="code">Код подключения</label><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="123456" required><button class="primary" id="connect" type="submit">Подключиться <span aria-hidden="true">↗</span></button></form>
-    <p class="hint">Подключение сохранится в этом браузере. Чтобы забыть Mac, нажми «Отключиться».</p>
-  </section>
-  <div id="dashboard" hidden>
-    <section id="alerts-panel" class="panel alerts-panel" aria-live="polite" hidden><h2>Обрати внимание</h2><ul id="alerts-list"></ul></section>
-    <section class="panel computer-panel"><div class="section-heading"><h2>Состояние Mac</h2><span id="computer-system" class="muted"></span></div>
-      <dl class="stats"><div><dt>Процессор</dt><dd id="computer-cpu">—</dd></div><div><dt>Память с учётом кэша</dt><dd id="computer-memory">—</dd></div><div><dt>Свободно на диске загрузок</dt><dd id="computer-disk">—</dd></div><div><dt>Пульт работает</dt><dd id="computer-uptime">—</dd></div><div><dt>Батарея</dt><dd id="computer-battery">—</dd></div><div><dt>Питание</dt><dd id="computer-power" class="power-state">—</dd></div></dl>
+<svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-mac" viewBox="0 0 24 24"><path d="M3 16V5Q3 3 5 3H19Q21 3 21 5V16H3ZM1 19Q2 21 5 21H19Q22 21 23 19H1Z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M3 8H21L16 3M21 16H3L8 21"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12a1 1 0 1 0-2 0 1 1 0 1 0 2 0M13 12a1 1 0 1 0-2 0 1 1 0 1 0 2 0M21 12a1 1 0 1 0-2 0 1 1 0 1 0 2 0"/></symbol>
+  <symbol id="i-workspace" viewBox="0 0 24 24"><path d="M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3H9Z"/></symbol>
+  <symbol id="i-project" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM7 9l3 3-3 3m6 0h4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 15v2"/></symbol>
+  <symbol id="i-display-off" viewBox="0 0 24 24"><path d="M3 3l18 18M9 4h10q2 0 2 2v10M3 8v7q0 2 2 2h9m-2 0v4m-4 0h8"/></symbol>
+  <symbol id="i-sleep" viewBox="0 0 24 24"><path d="M20.9 14.2A9.1 9.1 0 0 1 9.8 3.1a9.1 9.1 0 1 0 11.1 11.1Z"/></symbol>
+  <symbol id="i-screenshot" viewBox="0 0 24 24"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3m-8 0H5q-2 0-2-2v-3M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M3 14v5q0 2 2 2h14q2 0 2-2v-5"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h4"/></symbol>
+  <symbol id="i-uploads" viewBox="0 0 24 24"><path d="M2 5h8l2 3h10v12H2zM2 11h20"/></symbol>
+  <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M3 9h14v5a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6zM17 9h2a3 3 0 0 1 0 6h-2M7 3v2m6-2v2"/></symbol>
+  <symbol id="i-tune" viewBox="0 0 24 24"><path d="M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m-6 0 6-6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 12h6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 12h6m-3-3v6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 13l5 5L20 6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4v16l14-8z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M5 5h14v14H5Z"/></symbol>
+</svg>
+<main id="shell">
+  <aside id="pairing-panel" class="card" hidden>
+    <h2>Подключить iPhone</h2>
+    <p>Подключись к тому же Wi-Fi и наведи камеру на QR-код.</p>
+    <img id="pairing-qr" alt="QR-код подключения iPhone" width="216" height="216">
+    <strong id="pairing-code"></strong>
+    <small id="pairing-expires"></small>
+    <button id="renew-code" class="link">Обновить код</button>
+    <label for="mac-address">Адрес для ручного подключения</label>
+    <select id="mac-address"></select><p id="phone-address"></p>
+    <p id="pairing-network-hint" hidden>Нет адреса для iPhone. Проверь Wi-Fi и выбери «Домашняя сеть» в настройках Mac Remote на Mac.</p>
+  </aside>
+  <div class="screen">
+    <header>
+      <span class="logo"><svg aria-hidden="true"><use href="#i-mac"/></svg></span>
+      <div><strong>Mac Remote</strong><small id="status">Не подключён</small></div>
+      <button id="battery" hidden aria-label="Заряд и состояние Mac"><span id="charge"></span><span class="cell"><progress id="level" max="100"></progress></span></button>
+    </header>
+    <section id="login" class="card">
+      <h1>Подключить Mac</h1>
+      <p>Открой Mac Remote на компьютере и введи код со страницы подключения.</p>
+      <form id="login-form">
+        <label for="code">Код из 6 цифр</label>
+        <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+        <button class="primary" id="connect">Подключиться</button>
+      </form>
+      <button id="retry" class="link" hidden>Повторить подключение</button>
+      <small>Пульт запомнит этот браузер. Оба устройства должны быть в одной домашней сети Wi-Fi.</small>
     </section>
-    <section class="panel project-panel"><div class="section-heading"><h2>Проект</h2><span id="project-status" class="status">Не проверяется</span></div><p id="project-message" class="muted">Настрой сценарии запуска и остановки в config.properties.</p></section>
-    <section class="panel awake-panel"><div class="section-heading"><h2>Не засыпать</h2><button id="awake-toggle" class="secondary" type="button" role="switch" aria-checked="false">Включить</button></div><p id="awake-state" class="muted">Выключен — сон по обычным настройкам Mac.</p><p class="hint">Предотвращает автоматический сон от бездействия. Экран может погаснуть. Закрытие крышки и команда сна работают по правилам macOS.</p></section>
-    <div class="section-heading"><h2>Быстрые действия</h2><button id="disconnect" class="text-button" type="button">Отключиться</button></div>
-    <div id="actions" class="actions"></div>
-    <section class="panel clipboard-panel"><h2>Буфер обмена</h2><p class="muted">Текст между iPhone и Mac. Содержимое буфера читается только по твоему нажатию.</p>
-      <label for="clipboard-text">Текст · до 64 КБ</label><textarea id="clipboard-text" rows="5" maxlength="65536" placeholder="Вставь текст с телефона или получи его с Mac" spellcheck="false"></textarea>
-      <div class="clipboard-buttons"><button id="clipboard-get" class="secondary" type="button">Получить с Mac</button><button id="clipboard-send" class="primary" type="button" disabled>В буфер Mac</button></div>
-      <div class="section-heading"><button id="clipboard-copy" class="text-button" type="button" disabled>Скопировать текст</button><button id="clipboard-clear" class="text-button" type="button">Очистить поле</button></div>
-      <p class="hint">Если Safari не разрешит копирование, выдели текст и выбери «Скопировать». Очистка поля не меняет буфер Mac.</p>
-    </section>
-    <section class="panel screenshot-panel"><div class="section-heading"><h2>Экран Mac</h2><button id="screenshot-button" class="secondary" type="button">Сделать скриншот</button></div>
-      <p class="hint">Основной экран. macOS может запросить разрешение на запись экрана.</p>
-      <div id="screenshot-preview" hidden><img id="screenshot-image" alt="Последний скриншот основного экрана Mac"><div class="section-heading"><a id="screenshot-download" download="mac-screenshot.png">Сохранить PNG</a><button id="clear-screenshot" class="text-button" type="button">Убрать</button></div><p class="hint">На iPhone также можно удержать изображение и выбрать сохранение.</p></div>
-    </section>
-    <section class="panel upload-panel"><div class="upload-heading"><div><p class="eyebrow">С IPHONE НА MAC</p><h2>Передать файл</h2></div><span class="upload-symbol" aria-hidden="true">↑</span></div>
-      <form id="upload-form"><label class="file-picker" for="file"><span id="file-label">Выбрать файл</span><span aria-hidden="true">＋</span><input type="file" id="file" class="file-input" required></label><p class="hint" id="upload-limit">Файл сохранится на Mac.</p><button class="primary" type="submit" id="upload-button" disabled>Отправить на Mac <span aria-hidden="true">→</span></button></form>
-    </section>
-    <section class="activity"><div class="section-heading"><h2>В этой вкладке</h2><span class="muted">Последние 5</span></div><ol id="history"><li class="empty">Здесь появятся твои действия.</li></ol></section>
+    <div id="dashboard" hidden>
+      <details id="alerts-panel" hidden><summary id="alert-summary"></summary><ul id="alerts-list"></ul></details>
+      <section id="home">
+        <div class="heading"><h1>Пульт</h1><button class="link" id="customize"><svg aria-hidden="true"><use href="#i-tune"/></svg> Настроить</button></div>
+        <div id="actions" class="grid"></div>
+        <div id="sound" class="bar" hidden>
+          <strong>Звук</strong>
+          <button id="volume-down" aria-label="Тише на 5 процентов"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+          <button id="volume-mute" aria-label="Выключить или вернуть звук"><svg aria-hidden="true"><use href="#i-mute"/></svg></button>
+          <button id="volume-up" aria-label="Громче на 5 процентов"><svg aria-hidden="true"><use href="#i-up"/></svg></button>
+        </div>
+        <div class="bar awake"><svg aria-hidden="true"><use href="#i-coffee"/></svg><label for="awake-toggle">Не засыпать</label>
+          <button id="awake-toggle" role="switch" aria-label="Не засыпать" aria-checked="false"></button>
+        </div>
+        <button id="all" class="link">Все действия <svg aria-hidden="true"><use href="#i-next"/></svg></button>
+      </section>
+      <section id="share" hidden>
+        <div class="heading"><h1>Обмен</h1></div>
+        <div class="segment">
+          <button id="mode-file">Файл</button><button id="mode-clipboard">Буфер</button><button id="mode-screenshot">Экран</button>
+        </div>
+        <section id="file-panel" class="card">
+          <h2>Файл на Mac</h2>
+          <form id="upload-form">
+            <label class="picker" for="file"><svg aria-hidden="true"><use href="#i-file"/></svg><span id="file-label">Выбрать файл</span><input type="file" id="file" required></label>
+            <small id="upload-limit"></small>
+            <button class="primary" id="upload-button" disabled>Отправить на Mac</button>
+          </form>
+          <button class="link" id="show-uploads"><svg aria-hidden="true"><use href="#i-uploads"/></svg> Открыть загрузки в Finder</button>
+        </section>
+        <section id="clipboard-panel" class="card" hidden>
+          <h2>Буфер обмена</h2>
+          <textarea id="clipboard-text" aria-label="Текст для обмена" rows="5" maxlength="65536" placeholder="Вставь текст или получи его с Mac" spellcheck="false"></textarea>
+          <div class="row"><small id="text-size"></small><button class="link" id="clipboard-clear">Очистить</button></div>
+          <div class="pair"><button id="clipboard-get">Получить с Mac</button><button class="primary" id="clipboard-send" disabled>В буфер Mac</button></div>
+          <button class="link" id="clipboard-copy" disabled>Скопировать текст</button>
+        </section>
+        <section id="screenshot-panel" class="card" hidden>
+          <h2>Экран Mac</h2>
+          <div id="screenshot-preview" hidden>
+            <img id="screenshot-image" alt="Последний скриншот Mac">
+            <div class="row"><a id="screenshot-download" download="mac-screenshot.png">Сохранить PNG</a><button class="link" id="clear-screenshot">Убрать</button></div>
+          </div>
+          <button class="primary" id="screenshot-button">Сделать скриншот</button>
+          <p>Для снимка основного экрана разреши запись экрана в настройках macOS.</p>
+        </section>
+      </section>
+      <section id="mac" hidden>
+        <div class="heading"><h1>Мой Mac</h1><button id="refresh" class="link"><svg aria-hidden="true"><use href="#i-refresh"/></svg> Обновить</button></div>
+        <section class="card">
+          <h2 id="computer-system"></h2>
+          <dl>
+            <div><dt>Заряд</dt><dd id="computer-battery">—</dd></div>
+            <div><dt>Питание</dt><dd id="computer-power">—</dd></div>
+            <div><dt>Процессор</dt><dd id="computer-cpu">—</dd></div>
+            <div><dt>Память с кэшем</dt><dd id="computer-memory">—</dd></div>
+            <div><dt>Свободно на диске</dt><dd id="computer-disk">—</dd></div>
+            <div><dt>Пульт работает</dt><dd id="computer-uptime">—</dd></div>
+          </dl>
+          <small id="updated"></small>
+        </section>
+        <button class="bar" id="open-project"><svg aria-hidden="true"><use href="#i-project"/></svg> Проект <span id="project-mini"></span><svg aria-hidden="true"><use href="#i-next"/></svg></button>
+        <p id="awake-state"></p>
+      </section>
+      <section id="more" hidden>
+        <div class="heading"><h1>Ещё</h1><small>Mac Remote 0.6.0</small></div>
+        <section class="card"><h2>Последние действия</h2><ol id="history"><li>Здесь появятся твои действия.</li></ol></section>
+        <details class="card"><summary>Как пользоваться пультом</summary>
+          <p>В «Настроить» выбери до шести действий в нужном порядке. Остальные доступны в «Все действия».</p>
+          <p>Список приложений, папку загрузок и команды проекта можно изменить в меню Mac Remote на компьютере.</p>
+          <p>«Не засыпать» предотвращает автоматический сон. Экран может погаснуть. После сна разбуди Mac вручную.</p>
+          <p>Для нового подключения открой QR-код на Mac. «Отключиться» удалит ключ из этого браузера.</p>
+        </details>
+        <button id="disconnect" class="danger">Отключиться</button>
+      </section>
+      <nav aria-label="Разделы пульта">
+        <button id="tab-home" aria-controls="home"><svg aria-hidden="true"><use href="#i-home"/></svg>Пульт</button>
+        <button id="tab-share" aria-controls="share"><svg aria-hidden="true"><use href="#i-share"/></svg>Обмен</button>
+        <button id="tab-mac" aria-controls="mac"><svg aria-hidden="true"><use href="#i-mac"/></svg>Mac</button>
+        <button id="tab-more" aria-controls="more"><svg aria-hidden="true"><use href="#i-more"/></svg>Ещё</button>
+      </nav>
+    </div>
   </div>
-  <p id="message" role="status" aria-live="polite" hidden></p>
-  <footer><span class="footer-dot" aria-hidden="true"></span> Домашняя сеть <span class="footer-divider">/</span> Mac должен быть включён</footer>
 </main>
-<dialog id="confirm-dialog"><h2 id="confirm-title"></h2><p id="confirm-description" class="muted"></p><div class="dialog-buttons"><button type="button" id="cancel-action" class="secondary">Отмена</button><button type="button" id="confirm-action" class="primary">Подтвердить</button></div></dialog>
+<button id="message" aria-live="polite" hidden></button>
+<dialog id="catalog" aria-labelledby="catalog-title">
+  <div class="heading"><h2 id="catalog-title">Все действия</h2><button id="close-catalog" aria-label="Закрыть"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <p id="editor-hint" hidden></p>
+  <div id="choices"></div>
+  <div class="pair" id="editor-controls" hidden><button id="reset">Сбросить</button><button class="primary" id="save">Готово</button></div>
+</dialog>
+<dialog id="project-dialog" aria-labelledby="project-title">
+  <div class="heading"><h2 id="project-title">Проект</h2><button id="close-project" aria-label="Закрыть"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <strong id="project-status"></strong><p id="project-message"></p><div id="project-actions"></div>
+</dialog>
+<dialog id="confirm-dialog" aria-labelledby="confirm-title">
+  <h2 id="confirm-title"></h2><p id="confirm-description"></p>
+  <div class="pair"><button id="cancel-action">Отмена</button><button id="confirm-action" class="primary">Подтвердить</button></div>
+</dialog>
 </body>
 </html>

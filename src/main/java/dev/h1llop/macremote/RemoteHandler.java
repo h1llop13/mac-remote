@@ -10,6 +10,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 final class RemoteHandler implements HttpHandler, AutoCloseable {
+    private final String instanceId = UUID.randomUUID().toString();
     private final Semaphore actionGate = new Semaphore(1);
     private final Semaphore uploadGate = new Semaphore(2);
     private final Config config;
@@ -109,7 +110,7 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
             var computer=SystemStatus.read(config.uploadDirectory());
             var battery=tools.battery();
             var projectState=project.read();
-            json(x,200,Map.of("name","Mac Remote","time",Instant.now().toString(),"maxUploadBytes",config.maxUploadBytes(),
+            json(x,200,Map.of("instanceId",instanceId,"name","Mac Remote","time",Instant.now().toString(),"maxUploadBytes",config.maxUploadBytes(),
                     "actionTimeoutMs",config.timeoutSeconds() * 1000L * Math.max(2,config.apps().size()) + 10000,
                     "computer",computer,"battery",battery,"keepAwake",awake.active(),"project",projectState,
                     "alerts",Alerts.create(config,computer,battery,projectState)));
