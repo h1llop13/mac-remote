@@ -5,6 +5,7 @@ import java.nio.channels.*;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.List;
+import java.util.function.BiFunction;
 
 final class AppRuntime implements AutoCloseable {
     private final Path directory;
@@ -14,9 +15,14 @@ final class AppRuntime implements AutoCloseable {
     private RemoteServer server;
     private boolean closed;
     private TelegramSettings telegram = TelegramSettings.OFF;
+    private final BiFunction<Invitations,List<String>,TelegramNotifications> createNotifications;
     private TelegramNotifications notifications;
     private String telegramError = "";
     AppRuntime(Path directory) throws IOException {
+        this(directory, (invites,addresses) -> new TelegramNotifications(new TelegramBot(),invites,addresses));
+    }
+    AppRuntime(Path directory, BiFunction<Invitations,List<String>,TelegramNotifications> createNotifications) throws IOException {
+        this.createNotifications = createNotifications;
         this.directory=directory;
         AppPaths.prepare(directory);
         try { config=Config.load(directory.resolve("config.properties")); }
@@ -47,7 +53,7 @@ final class AppRuntime implements AutoCloseable {
         var instance=new RemoteServer(next,token,new MacActions(next,MacActions::executeProcess));
         try { instance.start(); } catch(RuntimeException e) { instance.close(); throw e; }
         config=next; server=instance;
-        notifications = new TelegramNotifications(new TelegramBot(), instance.invitations(), addresses());
+        notifications = createNotifications.apply(instance.invitations(), addresses());
         System.out.println("Mac Remote запущен. На Mac: "+localUrl());
         instance.hosts().stream().sorted().filter(s -> !s.startsWith("localhost") && !s.startsWith("127."))
                 .forEach(host -> System.out.println("На iPhone: http://"+host));

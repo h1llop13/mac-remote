@@ -150,9 +150,11 @@ final class TelegramDialog extends JDialog {
         var chosen = new TreeMap<>(names);
         chosen.keySet().retainAll(selected());
         try {
-            var next = new TelegramSettings(enabled.isSelected(), secret(), chosen,
+            boolean removingLast = chosen.isEmpty() && !app.telegram().recipients().isEmpty();
+            var next = new TelegramSettings(enabled.isSelected() && !removingLast, secret(), chosen,
                     address.getSelectedIndex()==0 ? "" : (String) address.getSelectedItem());
             app.saveTelegram(next);
+            enabled.setSelected(next.enabled());
             if (deliver) {
                 app.notifyTelegram();
                 showDelivery();
