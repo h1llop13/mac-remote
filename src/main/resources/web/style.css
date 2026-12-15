@@ -190,3 +190,20 @@ dialog .heading button { padding: 0; width: 44px; border-radius: 50% }
 @media (hover:hover) {
   button:enabled:hover, a:hover { filter: brightness(1.15) }
 }
+
+#live-badge { margin-left: auto; font-size: .75rem; color: var(--mint); font-weight: 700 }
+#live-box { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; margin-top: 12px }
+#live-quality { margin: 0 }
+#live-image { display: block; width: 100%; background: black; border-radius: 10px }
+#live-toggle { flex: 1 }
+#live-toggle.running { background: #472b30; color: var(--danger) }
+#screenshot-button { width: 100%; margin-top: 12px }
+#live-box.expanded {
+  position: fixed; inset: 0; z-index: 8; margin: 0; background: black;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--safe) env(safe-area-inset-left);
+  grid-template-rows: minmax(0, 1fr) auto; gap: 5px;
+}
+#live-box.expanded canvas { height: 100%; object-fit: contain; border-radius: 0 }
+#live-box.expanded small { display: none }
+#live-box.expanded .row { margin: 0 auto 5px; width: min(94%, 360px) }
+body:has(#live-box.expanded) { overflow: hidden }

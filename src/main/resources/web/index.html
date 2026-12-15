@@ -21,6 +21,7 @@
   <symbol id="i-lock" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 15v2"/></symbol>
   <symbol id="i-display-off" viewBox="0 0 24 24"><path d="M3 3l18 18M9 4h10q2 0 2 2v10M3 8v7q0 2 2 2h9m-2 0v4m-4 0h8"/></symbol>
   <symbol id="i-sleep" viewBox="0 0 24 24"><path d="M20.9 14.2A9.1 9.1 0 0 1 9.8 3.1a9.1 9.1 0 1 0 11.1 11.1Z"/></symbol>
+  <symbol id="i-live" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="15" rx="3"/><path d="M10 7l5 3.5-5 3.5Z M8 21h8"/></symbol>
   <symbol id="i-screenshot" viewBox="0 0 24 24"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3m0 8v3q0 2-2 2h-3m-8 0H5q-2 0-2-2v-3M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M3 14v5q0 2 2 2h14q2 0 2-2v-5"/></symbol>
   <symbol id="i-clipboard" viewBox="0 0 24 24"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6m-6 4h4"/></symbol>
@@ -104,12 +105,24 @@
           <button class="link" id="clipboard-copy" disabled>Скопировать текст</button>
         </section>
         <section id="screenshot-panel" class="card" hidden>
-          <h2>Экран Mac</h2>
+          <div class="row"><h2>Экран Mac</h2><span id="live-badge" hidden>● LIVE</span></div>
+          <div id="live-box">
+            <canvas id="live-image" aria-label="Прямой эфир с Mac" hidden></canvas>
+            <small id="live-status" role="status">Основной экран с курсором, без звука.</small>
+            <select id="live-quality" aria-label="Качество эфира">
+              <option value="fast">Быстро · до 960 px</option>
+              <option value="clear">Чётко · до 1440 px</option>
+            </select>
+            <div class="row">
+              <button id="live-toggle" class="primary">Начать эфир</button>
+              <button id="live-expand" aria-pressed="false" hidden>Развернуть</button>
+            </div>
+          </div>
           <div id="screenshot-preview" hidden>
             <img id="screenshot-image" alt="Последний скриншот Mac">
             <div class="row"><a id="screenshot-download" download="mac-screenshot.png">Сохранить PNG</a><button class="link" id="clear-screenshot">Убрать</button></div>
           </div>
-          <button class="primary" id="screenshot-button">Сделать скриншот</button>
+          <button id="screenshot-button">Сделать скриншот</button>
           <p>Для снимка основного экрана разреши запись экрана в настройках macOS.</p>
         </section>
       </section>
@@ -131,7 +144,7 @@
         <p id="awake-state"></p>
       </section>
       <section id="more" hidden>
-        <div class="heading"><h1>Ещё</h1><small>Mac Remote 0.7.0</small></div>
+        <div class="heading"><h1>Ещё</h1><small>Mac Remote 0.8.0</small></div>
         <section class="card"><h2>Последние действия</h2><ol id="history"><li>Здесь появятся твои действия.</li></ol></section>
         <details class="card"><summary>Как пользоваться пультом</summary>
           <p>В «Настроить» выбери до шести действий в нужном порядке. Остальные доступны в «Все действия».</p>

@@ -20,6 +20,7 @@ class Element {
   replaceChildren(...children) { this.children = children; this._value = undefined; }
   addEventListener(name, callback) { this.events[name] = callback; }
   setAttribute(name, value) { this[name] = value; }
+  getAttribute(name) { return this[name]; }
   removeAttribute(name) { delete this[name]; }
   querySelectorAll(tag) { return this.children.filter(child => child.tagName === tag.toUpperCase()); }
   showModal() { this.open = true; }
@@ -46,7 +47,7 @@ async function app({ layout, saved = '', hash = '', hostname = '192.168.1.25', r
     localStorage: browserStorage, sessionStorage: { getItem:key=>session.get(key), setItem:(key,value)=>session.set(key,value), removeItem:key=>session.delete(key) }, location,
     window: { scrollTo() {}, history: { replaceState(_state, _title, url) { location.hash = ''; location.replacedWith = url; } } },
     document: {
-      hidden: false, addEventListener() {}, createElementNS: (namespaceURI, tag) => Object.assign(new Element(tag), {namespaceURI}), createElement: tag => new Element(tag), createTextNode: text => ({ text }),
+      hidden: false, listeners: {}, addEventListener(name, fn) { (this.listeners[name] ??= []).push(fn); }, createElementNS: (namespaceURI, tag) => Object.assign(new Element(tag), {namespaceURI}), createElement: tag => new Element(tag), createTextNode: text => ({ text }),
       getElementById(id) { assert.ok(elements.has(id), 'Missing HTML element: ' + id); return elements.get(id); }
     },
     async fetch(url, options) {
@@ -362,4 +363,67 @@ test('expired Telegram invitation shows a useful error without attempting QR log
   assert.equal(result.calls.length,1);
   assert.equal(result.elements.get('dashboard').hidden,true);
   assert.match(result.elements.get('message').textContent,/истекла/);
+});
+
+test('live pin draws the newest frame and stops when the page is hidden', async () => {
+  let finish;
+  const waiting = new Promise(resolve => { finish = resolve; });
+  const result = await app({ saved: 'owner', layout: '["live"]', response(url, options) {
+    if (url === '/api/live/start') return { id: 'one' };
+    if (url === '/api/live/frame') {
+      if (options.headers['X-Live-After'] === '0') return { headers: { get: () => '8' }, blob: async () => new Blob(['image']) };
+      finish(options);
+      return new Promise((_,reject) => options.signal.addEventListener('abort', () => reject(new Error('abort'))));
+    }
+    return connectedResponse(url);
+  } });
+  const get = id => result.elements.get(id);
+  let draws = 0;
+  result.context.createImageBitmap = async () => ({width:960, height:600, close() {}});
+  get('live-image').getContext = () => ({drawImage() { draws++; }});
+  get('live-quality').value = 'fast';
+  assert.equal(result.calls.length, 2);
+  const showing = get('actions').children[0].events.click();
+  const next = await waiting;
+  assert.equal(next.headers['X-Live-Id'], 'one');
+  assert.equal(next.headers['X-Live-After'], '8');
+  assert.equal(draws, 1);
+  assert.equal(get('live-image').hidden, false);
+  get('live-expand').events.click();
+  assert.equal(get('live-expand')['aria-pressed'], 'true');
+  result.context.document.hidden = true;
+  for (const fn of result.context.document.listeners.visibilitychange) fn();
+  await showing;
+  assert.equal(result.calls.at(-1).url, '/api/live/stop');
+  assert.equal(get('live-image').width, 0);
+  assert.equal(get('live-image').hidden, true);
+  assert.equal(get('live-expand')['aria-pressed'], 'false');
+});
+test('leaving the screen before launch completes closes the late session', async () => {
+  let accept;
+  const { elements, calls } = await app({saved:'owner', response(url) {
+    if (url === '/api/live/start') return new Promise(resolve => { accept = resolve; });
+    return connectedResponse(url);
+  }});
+  elements.get('tab-share').events.click();
+  elements.get('mode-screenshot').events.click();
+  assert.equal(calls.length, 2);
+  const started = elements.get('live-toggle').events.click();
+  elements.get('mode-file').events.click();
+  accept({id:'late'});
+  await started;
+  assert.equal(calls.at(-1).options.headers['X-Live-Id'],'late');
+  assert.equal(calls.at(-1).url,'/api/live/stop');
+  assert.ok(!calls.some(c => c.url === '/api/live/frame'));
+});
+test('stopping on Mac clears the viewer and shows the reason', async () => {
+  const { elements } = await app({ saved:'owner', response(url) {
+    if (url === '/api/live/start') return { id:'s' };
+    if (url === '/api/live/frame') return {ok:false, status:410, error:'Показ остановлен на Mac.'};
+    return connectedResponse(url);
+  }});
+  await elements.get('live-toggle').events.click();
+  assert.equal(elements.get('live-status').textContent,'Показ остановлен на Mac.');
+  assert.equal(elements.get('live-quality').hidden,false);
+  assert.equal(elements.get('live-image').hidden,true);
 });

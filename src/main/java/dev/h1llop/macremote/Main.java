@@ -7,6 +7,7 @@ public final class Main {
     public static void main(String[] args) {
         boolean desktop=Boolean.getBoolean("macremote.desktop");
         System.setProperty("apple.awt.UIElement","true");
+        System.setProperty("sun.net.httpserver.nodelay","true");
         AppRuntime app=null;
         try {
             if(!System.getProperty("os.name").startsWith("Mac")) throw new IllegalStateException("Для запуска нужен macOS");

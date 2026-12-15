@@ -52,10 +52,32 @@ with tempfile.TemporaryDirectory(prefix='macos-build-', dir=root / 'target') as 
         '--description', 'Mac Remote — пульт для Mac с iPhone',
         '--mac-package-identifier', 'dev.h1llop.macremote',
         '--java-options', '-Dmacremote.desktop=true',
+        '--java-options', '-Dmacremote.capture=$APPDIR/../Helpers/ScreenStream',
         '--java-options', '-Dapple.awt.UIElement=true',
         '--add-modules', 'java.desktop,jdk.httpserver,jdk.management,java.net.http,java.sql,jdk.crypto.ec',
     ], check=True)
     app = temporary / 'image/MacRemote.app'
+    helper = app / 'Contents/Helpers/ScreenStream'
+    helper.parent.mkdir(exist_ok=True)
+    target_arch = 'arm64' if arch == 'arm64' else 'x86_64'
+    compiler = ['xcrun', 'swiftc', '-O', '-parse-as-library', '-target', f'{target_arch}-apple-macos13.0',
+                '-module-cache-path', str(root / 'target/swift-cache'), str(root / 'native/ScreenStream.swift')]
+    subprocess.run([*compiler, '-o', str(helper)], check=True)
+    # Exercise the actual JPEG encoder on generated pixel buffers, without screen access.
+    test = temporary / 'FrameTest'
+    subprocess.run([*compiler, '-D', 'TEST_FEED', str(root / 'native/FrameTest.swift'), '-o', str(test)], check=True)
+    for args in (['--fast'], []):
+        frames = subprocess.check_output([str(test), *args], timeout=15)
+        previous = None
+        for _ in range(2):
+            size = int.from_bytes(frames[:4], 'big')
+            data, frames = frames[4:4+size], frames[4+size:]
+            if not (4 <= size <= 4*1024*1024 and len(data) == size and data[:2] == bytes.fromhex('ffd8')
+                    and data[-2:] == bytes.fromhex('ffd9') and data != previous):
+                raise SystemExit('ScreenStream produced missing, invalid or repeated frames.')
+            previous = data
+    subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', '--identifier',
+                    'dev.h1llop.macremote.ScreenStream', str(helper)], check=True)
     plist = app / 'Contents/Info.plist'
     with plist.open('rb') as file:
         info = plistlib.load(file)

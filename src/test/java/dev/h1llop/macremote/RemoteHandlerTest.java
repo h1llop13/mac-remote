@@ -36,7 +36,7 @@ class RemoteHandlerTest {
     }
     @Test void requiresTokenOnEveryApiAndRejectsCrossSiteAndHost() throws Exception {
         start();
-        for (String path : List.of("/api/status","/api/actions","/api/actions/lock","/api/upload")) {
+        for (String path : List.of("/api/status","/api/actions","/api/actions/lock","/api/upload","/api/live/start","/api/live/frame","/api/live/stop")) {
             var x = request("POST",path); x.requestHeaders.remove("Authorization"); assertEquals(401,send(x).status);
         }
         var wrong = request("GET","/api/status"); wrong.requestHeaders.set("Authorization","Bearer wrong"); assertEquals(401,send(wrong).status);
@@ -151,6 +151,39 @@ class RemoteHandlerTest {
         assertEquals(200,send(request("POST","/api/actions/sleep")).status); assertFalse(awake.active()); assertEquals(1,calls.get());
         process.alive = true; awake.set(true); handler.close(); assertFalse(process.alive);
         assertEquals(502,send(request("POST","/api/awake").body("on")).status);
+    }
+    @Test void streamsOnlyToAuthorizedGuestAndStopsOnLock() throws Exception {
+        var feed = new LiveScreenTest.Feed();
+        var live = new LiveScreen((fast,guest) -> {
+            assertFalse(fast);
+            assertTrue(guest);
+            return feed;
+        });
+        var config = MacActionsTest.config(temp,false,16);
+        handler = new RemoteHandler(config,"test-token",new MacActions(config,(command,timeout)->{}),
+                Set.of("127.0.0.1:8765"),new Pairing("test-token"),new MacTools(),new KeepAwake(),live);
+        assertEquals(405,send(request("GET","/api/live/start")).status);
+        assertEquals(400,send(request("POST","/api/live/start").body("bad")).status);
+        String auth = "Bearer " + handler.invitations.redeem(handler.invitations.issue(12));
+        var start = request("POST","/api/live/start").body("clear");
+        start.requestHeaders.set("Authorization",auth);
+        assertEquals(200,send(start).status);
+        String id = start.text().split("\"")[3];
+        feed.frame(42);
+        var frame = request("POST","/api/live/frame");
+        frame.requestHeaders.set("X-Live-Id",id);
+        frame.requestHeaders.set("X-Live-After","0");
+        assertEquals(410,send(frame).status);
+        var mine = request("POST","/api/live/frame");
+        mine.requestHeaders.set("Authorization",auth);
+        mine.requestHeaders.set("X-Live-Id",id);
+        mine.requestHeaders.set("X-Live-After","0");
+        assertEquals(200,send(mine).status);
+        assertEquals("image/jpeg",mine.responseHeaders.getFirst("Content-Type"));
+        assertEquals("1",mine.responseHeaders.getFirst("X-Live-Sequence"));
+        assertEquals(42,mine.output.toByteArray()[2]);
+        assertEquals(200,send(request("POST","/api/actions/lock")).status);
+        assertEquals(0,feed.closed.getCount());
     }
     static final class Exchange extends HttpExchange {
         final Headers requestHeaders = new Headers(), responseHeaders = new Headers();

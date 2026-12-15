@@ -17,6 +17,7 @@ let awakeBusy = false;
 let keepAwake = false;
 let awakeRevision = 0;
 let polling = false;
+let liveView = null;
 let screenshotUrl = '';
 let pendingAction = null;
 let pairingCode = '';
@@ -55,6 +56,7 @@ function clearScreenshot() {
   $('screenshot-download').removeAttribute('href');
 }
 function logout() {
+  stopLive();
   if (token.startsWith('tg.')) {
     try { sessionStorage.removeItem('mac-remote-guest'); } catch { }
   } else remember('');
@@ -142,9 +144,10 @@ const tabs = ['home', 'share', 'mac', 'more'];
 const modes = ['file', 'clipboard', 'screenshot'];
 const soundKeys = ['volume-down', 'volume-mute', 'volume-up'];
 const pinKey = 'mac-remote-pins';
+const localActions = [...modes, 'live'];
 const labels = {
   workspace: 'Приложения', project: 'Проект', lock: 'Блокировка', 'display-off': 'Погасить экран',
-  sleep: 'Усыпить Mac', uploads: 'Загрузки', file: 'Отправить файл', clipboard: 'Буфер обмена', screenshot: 'Скриншот'
+  sleep: 'Усыпить Mac', uploads: 'Загрузки', file: 'Отправить файл', clipboard: 'Буфер обмена', screenshot: 'Скриншот', live: 'Прямой эфир'
 };
 let available = new Map();
 let pins = [];
@@ -152,6 +155,7 @@ let draft = [];
 let editing = false;
 
 function switchTab(tab) {
+  if (tab !== 'share') stopLive();
   for (const id of tabs) {
     $(id).hidden = id !== tab;
     if (id === tab) $('tab-' + id).setAttribute('aria-current', 'page');
@@ -160,6 +164,7 @@ function switchTab(tab) {
   window.scrollTo(0, 0);
 }
 function exchangeMode(mode) {
+  if (mode !== 'screenshot') stopLive();
   for (const id of modes) {
     $(id + '-panel').hidden = id !== mode;
     $('mode-' + id).setAttribute('aria-pressed', String(id === mode));
@@ -176,14 +181,14 @@ function icon(name) {
 function defaultPins() {
   const order = ['workspace', available.get('project')?.enabled ? 'project' : 'sleep',
     'lock', 'display-off', 'screenshot', 'file'];
-  return order.filter(id => modes.includes(id) || available.has(id));
+  return order.filter(id => localActions.includes(id) || available.has(id));
 }
 function readPins() {
   try {
     const saved = JSON.parse(localStorage.getItem(pinKey));
     if (Array.isArray(saved)) {
       const valid = [...new Set(saved)].filter(id => typeof id === 'string' && Object.hasOwn(labels, id)
-        && (modes.includes(id) || available.has(id)));
+        && (localActions.includes(id) || available.has(id)));
       if (valid.length) return valid.slice(0, 6);
     }
   } catch { /* The default layout also works in private browsing. */ }
@@ -207,9 +212,10 @@ function openProject() {
 function activate(id) {
   if (!loggedIn) return;
   if (id === 'project') return openProject();
-  if (modes.includes(id)) {
+  if (localActions.includes(id)) {
     switchTab('share');
-    exchangeMode(id);
+    exchangeMode(id === 'live' ? 'screenshot' : id);
+    if (id === 'live') return startLive();
     if (id === 'screenshot') return capture();
     return;
   }
@@ -220,7 +226,7 @@ function renderChoices() {
   $('editor-hint').textContent = 'Выбрано ' + draft.length + ' из 6. Нажми, чтобы убрать или добавить в конец.';
   $('save').disabled = !draft.length;
   for (const id of Object.keys(labels)) {
-    if (!modes.includes(id) && !available.has(id)) continue;
+    if (!localActions.includes(id) && !available.has(id)) continue;
     const button = document.createElement('button');
     button.append(icon(id), document.createTextNode(labels[id]));
     button.dataset.id = id;
@@ -283,12 +289,13 @@ function updateButtons() {
     for (const button of $(group).querySelectorAll('button')) {
       const id = button.dataset.id;
       if (id === 'project' && group !== 'project-actions') continue;
-      button.disabled = modes.includes(id) ? id === 'screenshot' && busy : busy || !available.get(id)?.enabled;
+      button.disabled = localActions.includes(id) ? (id === 'screenshot' || id === 'live') && busy : busy || !available.get(id)?.enabled;
     }
   }
   for (const id of soundKeys) $(id).disabled = busy || !available.get(id)?.enabled;
   $('show-uploads').disabled = busy || !available.get('uploads')?.enabled;
-  $('screenshot-button').disabled = busy;
+  $('screenshot-button').disabled = busy || !!liveView;
+  $('live-toggle').disabled = busy && !liveView;
   $('awake-toggle').disabled = busy;
   updateDisconnect();
 }
@@ -506,9 +513,86 @@ $('renew-code').addEventListener('click', async () => {
   try { await refreshPairing(true); } catch (error) { message(error.message, true); }
   finally { $('renew-code').disabled = false; }
 });
+function expandLive(expanded) {
+  $('live-box').classList.toggle('expanded', expanded);
+  $('live-expand').setAttribute('aria-pressed', String(expanded));
+  $('live-expand').textContent = expanded ? 'Свернуть' : 'Развернуть';
+}
+function releaseLive(view) {
+  fetch('/api/live/stop', { method: 'POST', keepalive: true,
+    headers: { Authorization: 'Bearer ' + view.token, 'X-Live-Id': view.id }
+  }).catch(() => {}); // The Mac also stops capture when requests cease.
+}
+function stopLive(reason = 'Эфир завершён.') {
+  const view = liveView;
+  if (!view) return;
+  liveView = null;
+  view.controller.abort();
+  if (view.id) releaseLive(view);
+  expandLive(false);
+  $('live-image').width = 0;
+  $('live-image').hidden = $('live-expand').hidden = $('live-badge').hidden = true;
+  $('live-quality').hidden = $('screenshot-button').hidden = false;
+  $('live-toggle').classList.remove('running');
+  $('live-toggle').textContent = 'Начать эфир';
+  $('live-status').textContent = reason;
+  updateButtons();
+}
+async function nextFrame(view) {
+  const timer = setTimeout(() => view.controller.abort(), 5000);
+  try {
+    const response = await fetch('/api/live/frame', {
+      method: 'POST', cache: 'no-store', signal: view.controller.signal,
+      headers: { Authorization: 'Bearer ' + view.token, 'X-Live-Id': view.id, 'X-Live-After': String(view.after) }
+    });
+    if (liveView !== view || response.status === 204) return;
+    if (response.status === 401) {
+      logout();
+      message('Доступ завершён. Подключись к Mac заново.', true);
+      return;
+    }
+    if (!response.ok) throw new Error((await response.json()).error || 'Эфир прерван.');
+    view.after = Number(response.headers.get('X-Live-Sequence'));
+    const image = await createImageBitmap(await response.blob());
+    try {
+      if (liveView !== view) return;
+      const canvas = $('live-image');
+      if (canvas.hidden || canvas.width !== image.width || canvas.height !== image.height) {
+        canvas.width = image.width;
+        canvas.height = image.height;
+        canvas.hidden = $('live-expand').hidden = $('live-badge').hidden = false;
+        $('live-status').textContent = 'Основной экран · ' + image.width + ' × ' + image.height;
+      }
+      canvas.getContext('2d', { alpha: false }).drawImage(image, 0, 0);
+    } finally { image.close(); }
+  } finally { clearTimeout(timer); }
+}
+async function startLive() {
+  if (!loggedIn || liveView || document.hidden || actionBusy || awakeBusy) return;
+  const view = { token, controller: new AbortController(), after: 0 };
+  liveView = view;
+  clearScreenshot();
+  $('live-quality').hidden = $('screenshot-button').hidden = true;
+  $('live-toggle').classList.add('running');
+  $('live-toggle').textContent = 'Остановить';
+  $('live-status').textContent = token.startsWith('tg.') ? 'Подтверди показ на Mac…' : 'Подключаемся… Проверь разрешение на Mac.';
+  try {
+    const result = await api('/api/live/start', { method: 'POST', body: $('live-quality').value });
+    view.id = result.id;
+    if (liveView !== view) return releaseLive(view);
+    while (liveView === view) await nextFrame(view);
+  } catch (error) {
+    if (liveView === view) stopLive(error.name === 'AbortError' || error instanceof TypeError
+      ? 'Потеряна связь. Проверь Wi-Fi и начни эфир снова.' : error.message);
+  }
+}
+$('live-toggle').addEventListener('click', () => liveView ? stopLive() : startLive());
+$('live-expand').addEventListener('click', () => expandLive($('live-expand').getAttribute('aria-pressed') !== 'true'));
+window.addEventListener?.('pagehide', () => stopLive());
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopLive(); });
 $('screenshot-button').addEventListener('click', capture);
 async function capture() {
-  if (!loggedIn || actionBusy || awakeBusy) return;
+  if (liveView || !loggedIn || actionBusy || awakeBusy) return;
   setBusy(true); message('Делаем скриншот…');
   try {
     const image = await api('/api/screenshot', { method: 'POST' });

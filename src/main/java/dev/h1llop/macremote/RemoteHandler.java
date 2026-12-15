@@ -22,6 +22,7 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
     final Invitations invitations = new Invitations(java.time.Clock.systemUTC());
     private final MacTools tools;
     private final KeepAwake awake;
+    private final LiveScreen live;
     private final ProjectMonitor project;
 
     RemoteHandler(Config config, String token, MacActions actions, Set<String> hosts) throws IOException {
@@ -32,6 +33,11 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
     }
     RemoteHandler(Config config, String token, MacActions actions, Set<String> hosts, Pairing pairing,
                   MacTools tools, KeepAwake awake) throws IOException {
+        this(config,token,actions,hosts,pairing,tools,awake,new LiveScreen());
+    }
+    RemoteHandler(Config config, String token, MacActions actions, Set<String> hosts, Pairing pairing,
+                  MacTools tools, KeepAwake awake, LiveScreen live) throws IOException {
+        this.live = live;
         this.config = config; this.token = token.getBytes(StandardCharsets.UTF_8); this.actions = actions;
         this.hosts = Set.copyOf(hosts); this.pairing = pairing;
         this.tools = tools; this.awake = awake;
@@ -76,8 +82,11 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
                             && !invitations.accepts(auth.substring(7)))) {
                         json(exchange,401,Map.of("error","Неверный ключ доступа")); return;
                     }
-                    api(exchange,path);
+                    if (path.startsWith("/api/live/")) live(exchange,path,auth.substring(7));
+                    else api(exchange,path);
                 } else asset(exchange,path);
+            } catch (LiveScreen.Failure e) {
+                json(exchange,e.status,Map.of("error",e.getMessage()));
             } catch (Pairing.Rejected e) {
                 if (e.status == 429) exchange.getResponseHeaders().set("Retry-After","60");
                 json(exchange,e.status,Map.of("error",e.getMessage()));
@@ -112,6 +121,37 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
         } else {
             json(x,200,Map.of("code",code.value(),"expiresAt",code.expiresAt().toString(),"addresses",addresses,
                     "token",new String(token,StandardCharsets.UTF_8)));
+        }
+    }
+
+    private void live(HttpExchange x, String path, String owner) throws IOException, InterruptedException {
+        if (!method(x,"POST")) return;
+        String id = x.getRequestHeaders().getFirst("X-Live-Id");
+        switch (path) {
+            case "/api/live/start" -> {
+                String mode = new String(x.getRequestBody().readNBytes(8),StandardCharsets.US_ASCII);
+                if (!mode.equals("fast") && !mode.equals("clear")) throw new IllegalArgumentException("Выбери качество.");
+                boolean guest = owner.startsWith("tg.");
+                String session = live.start(owner,mode.equals("fast"),() -> !guest || invitations.accepts(owner));
+                json(x,200,Map.of("id",session));
+            }
+            case "/api/live/frame" -> {
+                long after;
+                try { after = Long.parseLong(x.getRequestHeaders().getFirst("X-Live-After")); }
+                catch (NumberFormatException e) { throw new IllegalArgumentException("Неверный номер кадра."); }
+                if (after < 0) throw new IllegalArgumentException("Неверный номер кадра.");
+                var frame = live.next(owner,id,after);
+                if (frame == null) x.sendResponseHeaders(204,-1);
+                else {
+                    x.getResponseHeaders().set("X-Live-Sequence",Long.toString(frame.number()));
+                    send(x,200,"image/jpeg",frame.jpeg());
+                }
+            }
+            case "/api/live/stop" -> {
+                live.stop(owner,id);
+                x.sendResponseHeaders(204,-1);
+            }
+            default -> throw new NoSuchElementException("Нет такого действия");
         }
     }
 
@@ -167,6 +207,7 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
             if (!actionGate.tryAcquire()) { json(x,409,Map.of("error","Другое действие ещё выполняется")); return; }
             try {
                 try {
+                    if (id.equals("sleep") || id.equals("lock") || id.equals("display-off")) live.stopAll();
                     if (id.equals("sleep")) awake.set(false);
                     actions.run(id);
                 }
@@ -215,5 +256,5 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
         x.getResponseHeaders().set("Content-Type",type); x.sendResponseHeaders(status,body.length);
         x.getResponseBody().write(body);
     }
-    @Override public void close() { awake.close(); project.close(); }
+    @Override public void close() { live.close(); awake.close(); project.close(); }
 }

@@ -21,7 +21,7 @@ archive = dist / f'{name}-macos.zip'
 launcher = f'#!/bin/sh\nset -eu\ncd "$(dirname "$0")"\nexec java -jar "{jar.name}"\n'
 readme = f'''# Mac Remote {version}
 
-Нужны macOS и JDK 21 или новее. Maven для этого архива не нужен.
+Нужны macOS и JDK 21 или новее. Maven для этого архива не нужен.\nДля прямого эфира скачай MacRemote.app. В JAR нет модуля захвата.
 
 1. Распакуй архив.
 2. Открой терминал в распакованной папке и выполни:
