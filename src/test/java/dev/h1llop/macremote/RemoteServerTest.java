@@ -43,6 +43,24 @@ class RemoteServerTest {
         assertEquals(401,send(HttpRequest.newBuilder(uri("/api/status")).header("Authorization","Bearer wrong").GET().build()).statusCode());
         assertEquals(200,send(request("/api/status").GET().build()).statusCode()); assertEquals(0,executions.get());
     }
+    @Test void telegramLandingIssuesAnIndependentRevocableSession() throws Exception {
+        start();
+        String key = server.invitations().issue(1234);
+        assertEquals(200,send(request("/").header("Sec-Fetch-Site","cross-site").GET().build()).statusCode());
+        var attempt = HttpRequest.newBuilder(uri("/api/invite")).POST(HttpRequest.BodyPublishers.ofString(key));
+        assertEquals(403,send(attempt.copy().header("Sec-Fetch-Site","cross-site").build()).statusCode());
+        var response = send(attempt.build());
+        assertEquals(200,response.statusCode());
+        String session = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.body()).get("token").asText();
+        assertNotEquals(token,session);
+        assertEquals(410,send(attempt.build()).statusCode());
+        var guest = HttpRequest.newBuilder(uri("/api/actions")).header("Authorization","Bearer "+session).GET().build();
+        assertEquals(200,send(guest).statusCode());
+        server.invitations().retain(Set.of());
+        assertEquals(401,send(guest).statusCode());
+        assertEquals(200,send(request("/api/actions").GET().build()).statusCode());
+        assertEquals(404,send(request("/.telegram.properties").GET().build()).statusCode());
+    }
     @Test void rejectsForeignOriginAndUnsafeMethods() throws Exception {
         start();
         assertEquals(403,send(request("/api/actions/lock").header("Origin","https://evil.example").POST(HttpRequest.BodyPublishers.noBody()).build()).statusCode());

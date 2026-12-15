@@ -25,6 +25,7 @@ final class RemoteServer implements AutoCloseable {
     void start() { server.start(); }
     int port() { return server.getAddress().getPort(); }
     Set<String> hosts() { return Set.copyOf(hosts); }
+    Invitations invitations() { return handler.invitations; }
     String pairingCode() { return pairing.current().value(); }
     private static Set<String> localHosts(InetSocketAddress bound) throws SocketException {
         int port = bound.getPort();

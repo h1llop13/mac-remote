@@ -19,6 +19,7 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
     private final UploadStore uploads;
     private final Set<String> hosts;
     private final Pairing pairing;
+    final Invitations invitations = new Invitations(java.time.Clock.systemUTC());
     private final MacTools tools;
     private final KeepAwake awake;
     private final ProjectMonitor project;
@@ -44,12 +45,21 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
                 headers(exchange);
                 String host = exchange.getRequestHeaders().getFirst("Host");
                 String origin = exchange.getRequestHeaders().getFirst("Origin");
+                String path = exchange.getRequestURI().getPath();
+                boolean landing = path.equals("/") && exchange.getRequestMethod().equals("GET");
                 if (host == null || !hosts.contains(host.toLowerCase(Locale.ROOT)) ||
                         (origin != null && !origin.equals("http://" + host)) ||
-                        "cross-site".equals(exchange.getRequestHeaders().getFirst("Sec-Fetch-Site"))) {
+                        (!landing && "cross-site".equals(exchange.getRequestHeaders().getFirst("Sec-Fetch-Site")))) {
                     json(exchange,403,Map.of("error","Запрос с другого сайта запрещён")); return;
                 }
-                String path = exchange.getRequestURI().getPath();
+                if (path.equals("/api/invite")) {
+                    if (!method(exchange,"POST")) return;
+                    byte[] body = exchange.getRequestBody().readNBytes(44);
+                    String key = new String(body, StandardCharsets.US_ASCII);
+                    if (!key.matches("[A-Za-z0-9_-]{43}")) throw new IllegalArgumentException("Некорректная ссылка");
+                    json(exchange,200,Map.of("token",invitations.redeem(key)));
+                    return;
+                }
                 if (path.equals("/api/pair")) {
                     if (!method(exchange,"POST")) return;
                     byte[] body = exchange.getRequestBody().readNBytes(33);
@@ -62,7 +72,8 @@ final class RemoteHandler implements HttpHandler, AutoCloseable {
                 }
                 if (path.startsWith("/api/")) {
                     String auth = exchange.getRequestHeaders().getFirst("Authorization");
-                    if (auth == null || !auth.startsWith("Bearer ") || !MessageDigest.isEqual(token,auth.substring(7).getBytes(StandardCharsets.UTF_8))) {
+                    if (auth == null || !auth.startsWith("Bearer ") || (!MessageDigest.isEqual(token,auth.substring(7).getBytes(StandardCharsets.UTF_8))
+                            && !invitations.accepts(auth.substring(7)))) {
                         json(exchange,401,Map.of("error","Неверный ключ доступа")); return;
                     }
                     api(exchange,path);

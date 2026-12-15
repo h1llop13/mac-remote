@@ -88,6 +88,9 @@ final class SettingsWindow extends JFrame {
         status.setEditable(false); status.setLineWrap(true); status.setWrapStyleWord(true);
         status.setOpaque(false); status.setBorder(BorderFactory.createEmptyBorder(8,4,4,4));
         var buttons=new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        var telegram = new JButton("Telegram…");
+        telegram.addActionListener(event -> new TelegramDialog(this,app).setVisible(true));
+        controls.add(telegram); buttons.add(telegram);
         buttons.add(reload); buttons.add(save); buttons.add(apply);
         var close=new JButton("Закрыть"); buttons.add(close); controls.add(close);
         close.addActionListener(event -> dispose()); reload.addActionListener(event -> load());

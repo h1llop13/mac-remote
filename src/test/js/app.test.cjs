@@ -35,6 +35,7 @@ async function app({ layout, saved = '', hash = '', hostname = '192.168.1.25', r
   }
   const calls = []; const storage = new Map(saved ? [['mac-remote-token', saved]] : []);
   if (layout) storage.set('mac-remote-pins', layout);
+  const session = new Map();
   const browserStorage = {
     getItem: key => storage.get(key) || null,
     setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key)
@@ -42,7 +43,7 @@ async function app({ layout, saved = '', hash = '', hostname = '192.168.1.25', r
   const location = { hostname, hash, pathname: '/' };
   const context = vm.createContext({
     console, URL, URLSearchParams, AbortController, TextEncoder, setTimeout: (...args) => setTimeout(...args).unref(), clearTimeout, setInterval() {},
-    localStorage: browserStorage, sessionStorage: { getItem() { return null; }, removeItem() {} }, location,
+    localStorage: browserStorage, sessionStorage: { getItem:key=>session.get(key), setItem:(key,value)=>session.set(key,value), removeItem:key=>session.delete(key) }, location,
     window: { scrollTo() {}, history: { replaceState(_state, _title, url) { location.hash = ''; location.replacedWith = url; } } },
     document: {
       hidden: false, addEventListener() {}, createElementNS: (namespaceURI, tag) => Object.assign(new Element(tag), {namespaceURI}), createElement: tag => new Element(tag), createTextNode: text => ({ text }),
@@ -55,7 +56,7 @@ async function app({ layout, saved = '', hash = '', hostname = '192.168.1.25', r
     }
   });
   await vm.runInContext(source, context);
-  return { context, elements, calls, storage, location };
+  return { context, elements, calls, storage, session, location };
 }
 function connectedResponse(url) {
   if (url === '/api/actions') return [];
@@ -332,4 +333,33 @@ test('restarting the server reloads changed shortcuts and upload limit without l
   assert.match(elements.get('upload-limit').textContent,/До 5 МБ/);
   assert.equal(elements.get('clipboard-text').value,'draft');
   assert.equal(calls.filter(call=>call.url==='/api/actions').length,2);
+});
+
+test('Telegram invitation uses the fragment once and keeps the owner key private',async()=>{
+  const key='a'.repeat(43);
+  const result=await app({saved:'owner',hash:'#invite='+key,response(url,options) {
+    if(url==='/api/invite') {
+      assert.equal(options.body,key);
+      assert.equal(options.headers.Authorization,undefined);
+      return {token:'tg.temporary'};
+    }
+    assert.equal(options.headers.Authorization,'Bearer tg.temporary');
+    return connectedResponse(url);
+  }});
+  assert.equal(result.location.hash,'');
+  assert.equal(result.elements.get('dashboard').hidden,false);
+  assert.deepEqual(result.calls.map(call=>call.url),['/api/invite','/api/status','/api/actions']);
+  assert.equal(result.storage.get('mac-remote-token'),'owner');
+  assert.equal(result.session.get('mac-remote-guest'),'tg.temporary');
+  result.context.logout();
+  assert.equal(result.session.size,0);
+  assert.equal(result.storage.get('mac-remote-token'),'owner');
+});
+test('expired Telegram invitation shows a useful error without attempting QR login',async()=>{
+  const result=await app({hash:'#invite='+'a'.repeat(43),response(){
+    return {ok:false,status:410,error:'Ссылка истекла'};
+  }});
+  assert.equal(result.calls.length,1);
+  assert.equal(result.elements.get('dashboard').hidden,true);
+  assert.match(result.elements.get('message').textContent,/истекла/);
 });

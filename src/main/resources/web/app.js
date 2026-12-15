@@ -2,7 +2,10 @@
 const $ = id => document.getElementById(id);
 const onMac = ['127.0.0.1', 'localhost'].includes(location.hostname);
 let token = '';
-try { token = localStorage.getItem('mac-remote-token') || sessionStorage.getItem('mac-remote-token') || ''; } catch { }
+try {
+  token = sessionStorage.getItem('mac-remote-guest') || localStorage.getItem('mac-remote-token')
+    || sessionStorage.getItem('mac-remote-token') || '';
+} catch { }
 let maxBytes = 25 * 1024 * 1024;
 let actionTimeoutMs = 130000;
 let loggedIn = false;
@@ -34,6 +37,11 @@ function connection(online) {
 }
 function remember(value) {
   try {
+    if (value.startsWith('tg.')) {
+      sessionStorage.setItem('mac-remote-guest', value);
+      return;
+    }
+    sessionStorage.removeItem('mac-remote-guest');
     sessionStorage.removeItem('mac-remote-token');
     if (value) localStorage.setItem('mac-remote-token', value);
     else localStorage.removeItem('mac-remote-token');
@@ -47,7 +55,10 @@ function clearScreenshot() {
   $('screenshot-download').removeAttribute('href');
 }
 function logout() {
-  token = ''; loggedIn = false; remember(''); clearScreenshot();
+  if (token.startsWith('tg.')) {
+    try { sessionStorage.removeItem('mac-remote-guest'); } catch { }
+  } else remember('');
+  token = ''; loggedIn = false; clearScreenshot();
   pendingAction = null;
   for (const dialog of ['catalog', 'project-dialog', 'confirm-dialog']) if ($(dialog).open) $(dialog).close();
   $('battery').hidden = $('retry').hidden = true;
@@ -65,12 +76,13 @@ async function api(path, options = {}) {
   const usedToken = token;
   try {
     const response = await fetch(path, {
-      ...options, headers: { ...options.headers, ...(usedToken ? { Authorization: `Bearer ${usedToken}` } : {}) },
+      ...options, headers: { ...options.headers, ...(usedToken && path !== '/api/invite' && path !== '/api/pair' ? { Authorization: `Bearer ${usedToken}` } : {}) },
       signal: controller.signal, cache: 'no-store'
     });
     if (response.status === 401) {
       if (usedToken === token) logout();
-      throw new Error('Подключение сброшено. Введи новый код со страницы Mac.');
+      throw new Error(usedToken.startsWith('tg.') ? 'Доступ завершён. Открой новую ссылку из Telegram.'
+        : 'Подключение сброшено. Введи новый код со страницы Mac.');
     }
     if (!response.ok) {
       const error = await response.json();
@@ -382,10 +394,10 @@ async function login() {
   } catch (error) { $('retry').hidden = !token; message(error.message, true); }
   finally { $('retry').disabled = $('connect').disabled = false; }
 }
-async function connect(code) {
+async function connect(code, invite = false) {
   $('retry').disabled = $('connect').disabled = true;
   try {
-    const result = await api('/api/pair', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: code });
+    const result = await api(invite ? '/api/invite' : '/api/pair', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: code });
     token = result.token; remember(token); await login();
   } catch (error) { message(error.message, true); }
   finally { $('retry').disabled = $('connect').disabled = false; }
@@ -541,13 +553,21 @@ async function poll(manual = false) {
 }
 async function start() {
   // The fragment is read locally and removed before any network request.
-  const code = new URLSearchParams(location.hash.slice(1)).get('code');
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const code = fragment.get('code');
+  const invite = fragment.get('invite');
   if (location.hash) window.history.replaceState(null, '', location.pathname);
   if (onMac) {
     $('disconnect').hidden = true;
     try { token = (await refreshPairing()).token; await login(); }
     catch (error) { message(error.message, true); }
   } else {
+    if (invite) {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(invite)) return message('Некорректная ссылка Telegram.', true);
+      await connect(invite, true);
+      if (!loggedIn && token && token.startsWith('tg.')) await login();
+      return;
+    }
     if (token) await login();
     if (!loggedIn && code && /^\d{6}$/.test(code)) await connect(code);
   }

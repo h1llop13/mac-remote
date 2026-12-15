@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix='macos-build-', dir=root / 'target') as 
         '--mac-package-identifier', 'dev.h1llop.macremote',
         '--java-options', '-Dmacremote.desktop=true',
         '--java-options', '-Dapple.awt.UIElement=true',
-        '--add-modules', 'java.desktop,jdk.httpserver,jdk.management,java.net.http,jdk.crypto.ec',
+        '--add-modules', 'java.desktop,jdk.httpserver,jdk.management,java.net.http,java.sql,jdk.crypto.ec',
     ], check=True)
     app = temporary / 'image/MacRemote.app'
     plist = app / 'Contents/Info.plist'
